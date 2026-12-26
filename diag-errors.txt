@@ -1,3 +1,179 @@
-lib exit: 0   tests exit: 0
+lib exit: 0   tests exit: 0   testrun exit: 101
 ===== LIB errors =====
 ===== TESTS errors =====
+===== TEST RUN failures =====
+test cmd::matn::letters::tests::amount_with_digits ... ok
+test cmd::matn::letters::tests::date_parts ... ok
+test cmd::matn::letters::tests::area_goldens ... ok
+test cmd::matn::letters::tests::money_errors ... ok
+test cmd::matn::letters::tests::exact_money_words ... ok
+test cmd::matn::letters::tests::money_normalization ... ok
+test cmd::matn::tests::iso_from_unix_known_instants ... ok
+test cmd::matn::letters::tests::numbers ... ok
+test cmd::matn::letters::tests::page_ordinals ... ok
+test cmd::matn::tests::matn_end_to_end ... FAILED
+test cmd::matn::tests::matn_save_is_deterministic ... FAILED
+test cmd::matn::tests::matn_verify_detects_tampering ... FAILED
+test cmd::matn::tests::matn_fill_repeats_tag ... FAILED
+test cmd::matn::tests::matn_approve_refuses_unfilled ... FAILED
+test cmd::matn::tests::matn_set_amount_kinds_and_errors ... ok
+test cmd::matn::tests::sha256_vectors ... ok
+failures:
+thread 'cmd::matn::tests::matn_end_to_end' (11177) panicked at crates/engine/src/cmd/matn.rs:427:42:
+thread 'cmd::matn::tests::matn_save_is_deterministic' (11179) panicked at crates/engine/src/cmd/matn.rs:427:42:
+thread 'cmd::matn::tests::matn_verify_detects_tampering' (11181) panicked at crates/engine/src/cmd/matn.rs:427:42:
+thread 'cmd::matn::tests::matn_fill_repeats_tag' (11178) panicked at crates/engine/src/cmd/matn.rs:427:42:
+thread 'cmd::matn::tests::matn_approve_refuses_unfilled' (11176) panicked at crates/engine/src/cmd/matn.rs:547:53:
+failures:
+test result: FAILED. 11 passed; 5 failed; 0 ignored; 0 measured; 2434 filtered out; finished in 0.12s
+===== TEST RUN tail =====
+   Compiling unicode-script v0.5.9
+   Compiling craft-sheet v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling wordcraft-fonts v0.22.0 (/home/runner/work/Matn-v3/Matn-v3/crates/fonts)
+   Compiling tiny-skia-path v0.12.0
+   Compiling pdf-writer v0.15.0
+   Compiling subsetter v0.2.6
+   Compiling icu_datetime v2.3.0
+   Compiling yeslogic-fontconfig-sys v6.0.2
+   Compiling craft-proof v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling icu_provider_adapters v2.3.0
+   Compiling vello_common v0.2.0
+   Compiling httparse v1.10.1
+   Compiling rustls-webpki v0.103.17
+   Compiling io-lifetimes v2.0.4
+   Compiling io-lifetimes v3.0.2
+   Compiling skrifa v0.44.0
+   Compiling http v1.6.0
+   Compiling read-fonts v0.43.3
+   Compiling crossbeam-channel v0.5.17
+   Compiling icu_provider_blob v2.3.0
+   Compiling memmap2 v0.9.12
+   Compiling float-cmp v0.9.0
+   Compiling imagesize v0.14.0
+   Compiling bumpalo v3.20.4
+   Compiling web-time v1.1.0
+   Compiling unicode-linebreak v0.1.5
+   Compiling siphasher v1.0.6
+   Compiling xmp-writer v0.3.4
+   Compiling subtle v2.6.1
+   Compiling parlance v0.1.2
+   Compiling sys-locale v0.3.2
+   Compiling base64 v0.22.1
+   Compiling krilla v0.8.2 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling harfrust v0.13.3
+   Compiling craft-i18n v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling fontique v0.11.1
+   Compiling rustls v0.23.49
+   Compiling wordcraft-layout v0.22.0 (/home/runner/work/Matn-v3/Matn-v3/crates/layout)
+   Compiling ordered-channel v1.2.0
+   Compiling ureq-proto v0.7.2
+   Compiling glifo v0.3.0
+   Compiling io-extras v0.19.1
+   Compiling fs-set-times v0.20.4
+   Compiling filetime v0.2.30
+   Compiling craft-docx v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-html v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling webpki-roots v1.0.12
+   Compiling rustix-linux-procfs v0.1.1
+   Compiling craft-odf v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling md4 v0.11.0
+   Compiling sha1 v0.10.7
+   Compiling aho-corasick v1.1.5
+   Compiling thread_local v1.1.10
+   Compiling ipnet v2.12.3
+   Compiling maybe-owned v0.3.4
+   Compiling regex-syntax v0.8.12
+   Compiling ambient-authority v0.0.2
+   Compiling utf8-zero v0.8.1
+   Compiling ureq v3.5.2
+   Compiling cap-primitives v4.0.3
+   Compiling regex-automata v0.4.19
+   Compiling vello_cpu v0.2.0
+   Compiling craft-ods v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-xls v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-doc-binary v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling wordcraft-docx v0.22.0 (/home/runner/work/Matn-v3/Matn-v3/crates/docx)
+   Compiling craft-markdown v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling tar v0.4.47
+   Compiling craft-font-catalog v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-host v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-pdf v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-xlsx v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-latex v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-atomic v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-rtf v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-font-os-windows v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-tracked v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling fnv v1.0.7
+   Compiling ruzstd v0.9.1
+   Compiling uuid v1.30.0
+   Compiling cfb v0.15.0
+   Compiling wordcraft-formats v0.22.0 (/home/runner/work/Matn-v3/Matn-v3/crates/formats)
+   Compiling craft-font-store v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-keymap v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling wordcraft-pdf v0.22.0 (/home/runner/work/Matn-v3/Matn-v3/crates/pdf)
+   Compiling wordcraft-docbin v0.22.0 (/home/runner/work/Matn-v3/Matn-v3/crates/docbin)
+   Compiling wordcraft-render v0.22.0 (/home/runner/work/Matn-v3/Matn-v3/crates/render)
+   Compiling regex v1.13.2
+   Compiling craft-ssip v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling wordcraft-engine v0.22.0 (/home/runner/work/Matn-v3/Matn-v3/crates/engine)
+    Finished `test` profile [optimized + debuginfo] target(s) in 7m 56s
+     Running unittests src/lib.rs (target/debug/build/wordcraft-engine/7b360ac1b8c776fb/out/wordcraft_engine-7b360ac1b8c776fb)
+
+running 16 tests
+test cmd::matn::letters::tests::amount_with_digits ... ok
+test cmd::matn::letters::tests::date_parts ... ok
+test cmd::matn::letters::tests::area_goldens ... ok
+test cmd::matn::letters::tests::money_errors ... ok
+test cmd::matn::letters::tests::exact_money_words ... ok
+test cmd::matn::letters::tests::money_normalization ... ok
+test cmd::matn::tests::iso_from_unix_known_instants ... ok
+test cmd::matn::letters::tests::numbers ... ok
+test cmd::matn::letters::tests::page_ordinals ... ok
+test cmd::matn::tests::matn_end_to_end ... FAILED
+test cmd::matn::tests::matn_save_is_deterministic ... FAILED
+test cmd::matn::tests::matn_verify_detects_tampering ... FAILED
+test cmd::matn::tests::matn_fill_repeats_tag ... FAILED
+test cmd::matn::tests::matn_approve_refuses_unfilled ... FAILED
+test cmd::matn::tests::matn_set_amount_kinds_and_errors ... ok
+test cmd::matn::tests::sha256_vectors ... ok
+
+failures:
+
+---- cmd::matn::tests::matn_end_to_end stdout ----
+
+thread 'cmd::matn::tests::matn_end_to_end' (11177) panicked at crates/engine/src/cmd/matn.rs:427:42:
+matn.fill: matn: no content control with tag "name" in the document body
+
+---- cmd::matn::tests::matn_save_is_deterministic stdout ----
+
+thread 'cmd::matn::tests::matn_save_is_deterministic' (11179) panicked at crates/engine/src/cmd/matn.rs:427:42:
+matn.fill: matn: no content control with tag "name" in the document body
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- cmd::matn::tests::matn_verify_detects_tampering stdout ----
+
+thread 'cmd::matn::tests::matn_verify_detects_tampering' (11181) panicked at crates/engine/src/cmd/matn.rs:427:42:
+matn.fill: matn: no content control with tag "name" in the document body
+
+---- cmd::matn::tests::matn_fill_repeats_tag stdout ----
+
+thread 'cmd::matn::tests::matn_fill_repeats_tag' (11178) panicked at crates/engine/src/cmd/matn.rs:427:42:
+matn.fill: offset 26 is not a character boundary in the paragraph
+
+---- cmd::matn::tests::matn_approve_refuses_unfilled stdout ----
+
+thread 'cmd::matn::tests::matn_approve_refuses_unfilled' (11176) panicked at crates/engine/src/cmd/matn.rs:547:53:
+called `Result::unwrap_err()` on an `Ok` value: Object {"approvedAt": String("2026-12-26T16:07:26Z"), "revision": Number(1), "sha256": String("2c7e3a39db5cdc982761bef017d0b608a22a450d059a393183dcec4301de7582"), "signer": String("WordCraft User"), "state": String("approved")}
+
+
+failures:
+    cmd::matn::tests::matn_approve_refuses_unfilled
+    cmd::matn::tests::matn_end_to_end
+    cmd::matn::tests::matn_fill_repeats_tag
+    cmd::matn::tests::matn_save_is_deterministic
+    cmd::matn::tests::matn_verify_detects_tampering
+
+test result: FAILED. 11 passed; 5 failed; 0 ignored; 0 measured; 2434 filtered out; finished in 0.12s
+
+error: test failed, to rerun pass `-p wordcraft-engine --lib`
