@@ -1473,10 +1473,7 @@ mod tests {
         assert_eq!(contract.state, "DRAFTED");
         let trail = db.audit_trail(contract.id, 50).expect("audit trail");
         assert!(trail.iter().any(|r| r.event == "new_revision"), "audit trail must record new_revision");
-        assert_eq!(
-            run(&mut s, "matn.verify", json!({"office": office, "revision": 1, "path": dir.join("contract.docx")}))["valid"],
-            true
-        );
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office, "revision": 1, "path": dir.join("contract.docx")}))["valid"], true);
     }
 
     /// Manifest gate: a control the manifest does not declare refuses approval
