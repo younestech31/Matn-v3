@@ -43,3 +43,5 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Check the desktop app and the CLI
         run: cargo check -p wordcraft -p wordcraft-cli --locked
+      - name: Matn unit tests (tafqit goldens + lifecycle slice)
+        run: cargo test --locked -p wordcraft-engine --lib matn

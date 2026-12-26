@@ -238,7 +238,15 @@ const CONTROL_INSERTS: [&str; 9] = [
 /// checked like any other, so the protection holds for it too: the privacy options and the
 /// properties are document settings, and the inspector removes content (#1327 follow-up).
 fn always_allowed(id: &str, params: &Value) -> bool {
-    if id == "review.restrict" || id == "edit.undo" || id == "edit.redo" {
+    // `matn.newVersion` is the Matn office layer's own revision step: it stops the
+    // protection itself (unpassworded, exactly what stopping `review.restrict`
+    // allows) and clears the attestation, so it must run while the freeze it
+    // lifts is in effect.
+    if id == "review.restrict"
+        || id == "edit.undo"
+        || id == "edit.redo"
+        || id == "matn.newVersion"
+    {
         return true;
     }
     if !id.starts_with("file.") {
