@@ -1,0 +1,49 @@
+name: CI
+
+# Matn-v3 bootstrap (phase 1): Windows is the only build and distribution target.
+# This is a verification gate only; it publishes nothing. There is deliberately no
+# other-platform test-or-distribution leg in this phase (see
+# docs/inventory/bootstrap.md). If a non-Windows test leg is ever added for speed,
+# it must say in the workflow that it is a test and not a distribution target.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a PR branch cancels its older run; every push to main runs to the end.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Check (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: stable
+      - name: Format check
+        run: cargo fmt --all -- --check
+      # Bootstrap phase: `--locked` is intentionally not passed yet. Cargo.lock still
+      # carries the removed browser-app workspace member; the first plain
+      # `cargo check` on a Windows dev machine regenerates (prunes) it, after which
+      # `--locked` should be restored here (see docs/inventory/bootstrap.md).
+      - name: Check the desktop app and the CLI
+        run: cargo check -p wordcraft -p wordcraft-cli
