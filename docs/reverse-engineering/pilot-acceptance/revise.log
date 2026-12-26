@@ -1,0 +1,6 @@
+matn.status: {"approvedAt":"2026-12-26T19:04:39Z","protection":"readOnly","revision":1,"sha256":"7252a2c597c2449d56df39bf2aa91af7f390c7ceaa92a57902dcffba07222b09","signer":"الأستاذ محمد بن يوسف","state":"approved","unfilled":[],"variables":{"anne2lettre_acte":"2026","clause":"حضر أمامنا الطرفان المذكوران أعلاه، وصرحا بقبول مضمون هذا العقد.","date_acte":"2026/03/04","jourmois2lettre_acte":"الرابع مارس (2026/03/04)","num_acte":"2026/0123","office_addr":"حي الاستقلال، الجزائر العاصمة","office_name":"الأستاذ محمد بن يوسف","tasjil_acte":"مسجل بالأستاذ محمد بن يوسف تحت رقم 2026/045","titre":"البند الأول: التعريف بالأطراف","type_acte":"عقد بيع عقار"}}
+matn.newVersion: {"revision":2,"state":"drafted"}
+matn.fill: {"filled":1,"tag":"num_acte","value":"2026/0124"}
+matn.approve: {"approvedAt":"2026-12-26T19:04:39Z","revision":2,"sha256":"92d2587075934747690cf6d11b417e707d5e7d336472ed6ffd446a34ee43f72f","signer":"الأستاذ محمد بن يوسف","state":"approved"}
+matn.verify: {"computed":"92d2587075934747690cf6d11b417e707d5e7d336472ed6ffd446a34ee43f72f","stored":"92d2587075934747690cf6d11b417e707d5e7d336472ed6ffd446a34ee43f72f","valid":true}
+wrote matn-pilot\acte-revised.docx

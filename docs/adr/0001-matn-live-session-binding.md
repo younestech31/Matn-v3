@@ -27,7 +27,7 @@ new module is one line in `protect.rs` (below).
 | Contract variable | Body content control (`w:sdt`) whose `w:tag` is the variable key. `matn.fill` sets the content of **every** control with that tag (fill once per repetition) and records the value in the `matn.vars` document custom property (a JSON object). |
 | Tafqit (amount/area/count/date/year) | `matn.setAmount` renders the words **with digits** into the control (reference wording, `nom`/`gen` i'rab, Algerian month names, localized number parsing) and stores the canonical numeric value (`5888.64`, ISO date, integer) in `matn.vars`. The number is never lost in pasted text. The port is pinned by the reference golden tests. |
 | Approval | `matn.approve`: refuses while any body control still shows its placeholder (or the body is empty); records `matn.state=approved`, `matn.signer`, `matn.approved_at`, `matn.revision`, and `matn.sha256` (SHA-256 of the saved `.docx` bytes with the hash property blanked, then filled in); then freezes the document with the real `review.restrict` (`readOnly`, no password). |
-| Verify | `matn.verify` recomputes the hash on a clone with `matn.sha256` blanked and compares. This relies on the DOCX writer producing identical bytes for an unchanged document — pinned by the `matn_save_is_deterministic` test. |
+| Verify | `matn.verify` recomputes the hash on a clone with `matn.sha256` blanked and the save stamps (core properties, zoom) normalized away — `file.save` restamps them on every write — and compares. This relies on the DOCX writer producing identical bytes for an unchanged document — pinned by the `matn_save_is_deterministic` test; the save/reopen round trip is pinned by `matn_verify_survives_save_stamps`. |
 | New revision (`-R2`) | `matn.newVersion`: stops the protection (via `review.restrict stop`), clears the attestation properties, bumps `matn.revision`, keeps variable values. It is added to `always_allowed` in `protect.rs` — stopping an unpassworded restriction is already possible for anyone through `review.restrict`, and this is the office layer's disciplined path to do it. |
 | Status | `matn.status` (pure): state, revision, signer, approval time/hash, recorded variables, unfilled tags, protection mode. |
 
@@ -49,7 +49,9 @@ it is a later, optional cleanup.
   placeholder blocks approval. Mandatory/optional variable metadata (the
   reference has mandatory flags) arrives with the template-conversion manifest.
 - **The hash covers the saved bytes including the custom properties** (with the
-  hash field blanked). The reference hashes the exported file and keeps the
+  hash field blanked and the save stamps normalized away: `file.save` restamps
+  core properties/zoom on every write, and the attestation must survive that).
+  The reference hashes the exported file and keeps the
   attestation in SQLite beside it; here the document must be self-verifiable.
 
 ## Consequences / next

@@ -1,0 +1,9 @@
+Matn pilot acceptance (temporary workflow evidence)
+converted template:
+dfa18a27660b945490cb447bc1476030a8168e59324eb569aff3425c156770bd *assets/templates/matn/acte.docx
+PASS full flow (status -> fill/tafqit -> approve R1 -> verify)
+PASS edit refused on approved document (frozen)
+PASS new revision R2 re-approved and reopens approved+valid
+PASS text checks on acte-revised.docx
+90773459c926a6ee23e4186153e292e19f2af3a1473f783ea90d5695dbb56293 *matn-pilot/acte-approved.docx
+60eeb21e09cb554ac2e59d2da2a009cd8748aed4780d66d4d746c1e7ccc82d90 *matn-pilot/acte-revised.docx

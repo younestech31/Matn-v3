@@ -1,0 +1,11 @@
+{
+  "file": "acte-approved.docx",
+  "commands": [
+    {"command": "matn.status"},
+    {"command": "matn.newVersion"},
+    {"command": "matn.fill", "params": {"tag": "num_acte", "value": "2026/0124"}},
+    {"command": "matn.approve", "params": {"signer": "الأستاذ محمد بن يوسف"}},
+    {"command": "matn.verify"}
+  ],
+  "save": ["acte-revised.docx"]
+}

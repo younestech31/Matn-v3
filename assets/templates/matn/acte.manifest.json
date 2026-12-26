@@ -1,0 +1,228 @@
+{
+  "schemaVersion": 1,
+  "key": "acte",
+  "label": "أصل العقد",
+  "source": {
+    "file": "acte.docx",
+    "sha256": "32f6791dd7d65aaf0f50d18963d51b3c983403851191a112d81c75df9647e3c8",
+    "bytes": 18316,
+    "referencePath": "outputpdf/act_templates/acte.docx"
+  },
+  "converted": {
+    "file": "acte.docx",
+    "sha256": "dfa18a27660b945490cb447bc1476030a8168e59324eb569aff3425c156770bd",
+    "bytes": 15844
+  },
+  "converter": {
+    "script": "tools/matn/convert_template.py",
+    "produces": "plain-text content controls + block Rich Text control"
+  },
+  "variables": [
+    {
+      "tag": "type_acte",
+      "title": "نوع العقد",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1
+    },
+    {
+      "tag": "date_acte",
+      "title": "تاريخ العقد",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1,
+      "note": "numeric signing date (reference _fmt_date: YYYY/MM/DD)"
+    },
+    {
+      "tag": "num_acte",
+      "title": "رقم الفهرس",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1
+    },
+    {
+      "tag": "office_name",
+      "title": "اسم المكتب",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1
+    },
+    {
+      "tag": "office_addr",
+      "title": "عنوان المكتب",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1
+    },
+    {
+      "tag": "titre",
+      "title": "عنوان البند",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1
+    },
+    {
+      "tag": "clause",
+      "title": "نص البند",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1
+    },
+    {
+      "tag": "anne2lettre_acte",
+      "title": "السنة بالأحرف",
+      "kind": "year",
+      "case": "nom",
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1,
+      "note": "tafqit of the signing year: matn.setAmount kind=year on the ISO date"
+    },
+    {
+      "tag": "jourmois2lettre_acte",
+      "title": "اليوم والشهر بالأحرف",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1,
+      "note": "derived: day-month words of the signing date + (YYYY/MM/DD), filled literally"
+    },
+    {
+      "tag": "tasjil_acte",
+      "title": "بيان التسجيل",
+      "kind": "text",
+      "case": null,
+      "currency": null,
+      "mandatory": true,
+      "occurrences": 1,
+      "note": "registration mention (reference: مسجل بـ{office} تحت رقم {ref})"
+    }
+  ],
+  "structures": [
+    {
+      "token": "block",
+      "becomes": "richTextBlock",
+      "tag": "block",
+      "title": "بنود العقد",
+      "paragraphs": 2
+    }
+  ],
+  "tokenInventory": [
+    {
+      "paragraph": 0,
+      "raw": "${type_acte}",
+      "syntax": "primary",
+      "name": "type_acte",
+      "filters": [],
+      "control": false
+    },
+    {
+      "paragraph": 1,
+      "raw": "${date_acte}",
+      "syntax": "primary",
+      "name": "date_acte",
+      "filters": [],
+      "control": false
+    },
+    {
+      "paragraph": 2,
+      "raw": "${num_acte}",
+      "syntax": "primary",
+      "name": "num_acte",
+      "filters": [],
+      "control": false
+    },
+    {
+      "paragraph": 6,
+      "raw": "${office_name}",
+      "syntax": "primary",
+      "name": "office_name",
+      "filters": [],
+      "control": false
+    },
+    {
+      "paragraph": 6,
+      "raw": "${office_addr}",
+      "syntax": "primary",
+      "name": "office_addr",
+      "filters": [],
+      "control": false
+    },
+    {
+      "paragraph": 7,
+      "raw": "${block}",
+      "syntax": "primary",
+      "name": "block",
+      "filters": [],
+      "control": true
+    },
+    {
+      "paragraph": 8,
+      "raw": "${titre}",
+      "syntax": "primary",
+      "name": "titre",
+      "filters": [],
+      "control": true
+    },
+    {
+      "paragraph": 9,
+      "raw": "${clause}",
+      "syntax": "primary",
+      "name": "clause",
+      "filters": [],
+      "control": true
+    },
+    {
+      "paragraph": 10,
+      "raw": "${/block}",
+      "syntax": "primary",
+      "name": "/block",
+      "filters": [],
+      "control": true
+    },
+    {
+      "paragraph": 13,
+      "raw": "${anne2lettre_acte}",
+      "syntax": "primary",
+      "name": "anne2lettre_acte",
+      "filters": [],
+      "control": false
+    },
+    {
+      "paragraph": 14,
+      "raw": "${jourmois2lettre_acte}",
+      "syntax": "primary",
+      "name": "jourmois2lettre_acte",
+      "filters": [],
+      "control": false
+    },
+    {
+      "paragraph": 16,
+      "raw": "${tasjil_acte}",
+      "syntax": "primary",
+      "name": "tasjil_acte",
+      "filters": [],
+      "control": false
+    }
+  ],
+  "transformations": [
+    "each ${name} data token -> plain-text content control (tag=name, showingPlcHdr, placeholder text = the token)",
+    "${block}...${/block} -> one block-level Rich Text content control (tag=block) around the inner paragraphs",
+    "all other package parts preserved byte-for-byte; only word/document.xml rewritten"
+  ]
+}
