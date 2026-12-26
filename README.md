@@ -20,6 +20,7 @@ Matn-v3 forks WordCraft as the editor substrate; Matn features will bind to Word
 - جرد ما حُذف وما بقي: [docs/inventory/bootstrap.md](docs/inventory/bootstrap.md)
 - خطة إعادة التسمية (غير منفّذة): [docs/inventory/rename-plan.md](docs/inventory/rename-plan.md)
 - خريطة آليات Word للمرحلة التالية: [docs/reverse-engineering/word-mechanisms-map.md](docs/reverse-engineering/word-mechanisms-map.md)
+- سياسة المزامنة مع upstream: [docs/upstream-sync.md](docs/upstream-sync.md)
 
 ## الأصل
 

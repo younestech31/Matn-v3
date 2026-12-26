@@ -123,3 +123,16 @@ Tests removed because they asserted on deleted packaging metadata (not on produc
   `wordcraft-web` member. The first plain `cargo check -p wordcraft` on a Windows
   dev machine regenerates it (pruning web-only deps); CI therefore does not pass
   `--locked` yet, and restoring `--locked` is a one-line follow-up.
+
+
+## Correction note (2026-12-26): keep the tree, add upstream sync
+
+After phase 1 landed with green Windows CI, a proposal to re-found the repo as
+a full-history fork was reviewed and **deferred**: the working Windows-only
+baseline is kept, `upstream` (storytold/wordcraft) was added as a fetch remote,
+and `docs/upstream-sync.md` now records the merge/test procedure and the
+revisit trigger (only if a trial `upstream` merge proves the packaging/workflow
+conflicts unmanageable). The deletions listed above therefore remain a
+**documented, intentional deviation** of the product tree — not a severed copy:
+the rule is "Windows-only product, syncable tree", with Matn logic isolated in
+future `matn.*` commands.

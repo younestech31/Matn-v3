@@ -5,12 +5,29 @@
 - **Source commit (SHA):** `0b66abce45518e544b049e0ba55c3a2dcec84da6`
   ("Merge #12104 into main", 2026-12-26 14:00:07 +0000)
 - **Snapshot taken:** 2026-12-26, as a clean copy of that commit's tree
-  (upstream `.git` history not imported; this commit is the provenance pin).
+  (upstream `.git` history not imported; this commit is the provenance pin, and
+  the snapshot therefore has no merge-base with `upstream/main` — see the sync
+  policy below and `docs/upstream-sync.md`).
 - **Target repository:** https://github.com/younestech31/Matn-v3
 - **License of the source:** MIT OR Apache-2.0 — `LICENSE-MIT`, `LICENSE-APACHE`,
   `NOTICE` and `ATTRIBUTION.md` are kept unchanged in this repository.
 
 Matn-v3 forks WordCraft as the editor substrate; Matn features will bind to Word mechanisms inside the live Session.
+
+## Sync policy: Windows-only product, syncable tree
+
+Matn-v3 is a **Windows-only product** built on a source tree that we intend to
+keep syncable with upstream WordCraft for as long as that remains cheaper than
+a severed fork. The phase-1 snapshot deliberately diverged from upstream in
+the non-Windows distribution paths (`packaging/` for macOS/Linux/FreeBSD/web,
+their CI/release workflows, and the browser app) — that divergence is
+intentional and documented in `docs/inventory/bootstrap.md`. It is **not** a
+claim that Matn-v3 is a final, severed copy of WordCraft: WordCraft is alpha
+and moves weekly, and `docs/upstream-sync.md` records how updates are fetched
+(`upstream` remote), merged on `sync/wordcraft-YYYYMMDD` branches, and tested
+on Windows afterwards. Matn logic must stay isolated in `matn.*` commands so
+those merges stay cheap; broad edits to `crates/doc|layout|engine` are out of
+policy.
 
 ## What "fork" means here
 
