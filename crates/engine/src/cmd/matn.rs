@@ -432,18 +432,18 @@ mod tests {
     }
 
     /// A small act form: amount, name and date variables in body order. The caret
-    /// steps out of each control before the next label is typed.
+    /// steps past each control (document end) before the next label is typed.
     fn session_with_form() -> Session {
         let mut s = Session::new(Document::new());
         run(&mut s, "text.insert", json!({"text": "amount: "}));
         run(&mut s, "developer.plainText", json!({"tag": "amount"}));
-        run(&mut s, "caret.right", json!({}));
+        run(&mut s, "caret.docEnd", json!({}));
         run(&mut s, "text.insert", json!({"text": ", name: "}));
         run(&mut s, "developer.plainText", json!({"tag": "name"}));
-        run(&mut s, "caret.right", json!({}));
+        run(&mut s, "caret.docEnd", json!({}));
         run(&mut s, "text.insert", json!({"text": ", date: "}));
         run(&mut s, "developer.plainText", json!({"tag": "date"}));
-        run(&mut s, "caret.right", json!({}));
+        run(&mut s, "caret.docEnd", json!({}));
         run(&mut s, "text.insert", json!({"text": "."}));
         s
     }
@@ -567,10 +567,10 @@ mod tests {
         let mut s = Session::new(Document::new());
         run(&mut s, "text.insert", json!({"text": "a: "}));
         run(&mut s, "developer.plainText", json!({"tag": "x"}));
-        run(&mut s, "caret.right", json!({}));
+        run(&mut s, "caret.docEnd", json!({}));
         run(&mut s, "text.insert", json!({"text": " b: "}));
         run(&mut s, "developer.plainText", json!({"tag": "x"}));
-        run(&mut s, "caret.right", json!({}));
+        run(&mut s, "caret.docEnd", json!({}));
         let r = run(&mut s, "matn.fill", json!({"tag": "x", "value": "filled-value"}));
         assert_eq!(r["filled"], 2);
         assert_eq!(body_text(&s).matches("filled-value").count(), 2);

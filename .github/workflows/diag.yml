@@ -40,7 +40,8 @@ jobs:
             echo "===== TESTS errors ====="
             grep -E "^error(\[|:)" -A 14 tests.log | head -n 300
             echo "===== TEST RUN failures ====="
-            grep -E "FAILED|failures:|panicked|^test .* \.\.\." testrun.log | head -n 120
+            grep -E "FAILED|failures:" testrun.log | head -n 40
+            grep -A2 "panicked at" testrun.log | head -n 100
             echo "===== TEST RUN tail ====="
             tail -n 150 testrun.log
           } > diag-errors.txt
