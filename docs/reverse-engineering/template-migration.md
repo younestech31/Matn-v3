@@ -1,10 +1,13 @@
 # Template migration — the 17 official Matn templates
 
-Status: **pilot executed** (`acte.docx` converted 2026-12-26 via
-`tools/matn/convert_template.py`; the remaining 16 follow one at a time).
+Status: **pilot executed and phase-2 closed on it** (`acte.docx` converted
+2026-12-26 via `tools/matn/convert_template.py`; the remaining 16 follow one
+at a time). The phase-2 acceptance flow runs on the converted pilot through
+the engine test `pilot_acte_template_acceptance`.
 Reference originals: `younestech31/Matn` →
 `contract-engine/assets/templates/matn/` (commit `f9719cb`).
-Decisions: `docs/adr/0001-matn-live-session-binding.md`.
+Decisions: `docs/adr/0001-matn-live-session-binding.md`, superseded where
+conflicting by `docs/adr/0002-tafqit-fields-external-fingerprint.md`.
 
 ## Principle
 
@@ -54,8 +57,11 @@ are byte-identical, so the pilot conversion below covers both).
    content control whose `tag` is the canonical variable key (repeated
    occurrences get the same tag — `matn.fill` fills each repetition).
    Tafqit-filtered variables are tagged controls whose manifest entry records
-   `kind` (`amount|area|count|date|year`), `case` (`nom|gen`) and `currency`,
-   so `matn.setAmount` reproduces the words-with-digits display exactly.
+   `kind` (`amount|area|count|date|year`) and `case` (`nom|gen`), so
+   `matn.setAmount` writes the native tafqit field (`{ =value \* MatnAmount }`)
+   whose instruction is the variable's source of truth and whose cached result
+   is the words-with-digits display (ADR-0002; the field switch carries no
+   currency — the Algerian dinar is the phase-2 constant).
    Registry clauses (`block`/`clause`) become Rich Text controls / Quick Parts
    candidates; `if:`/`each:` conditions are recorded in the manifest for the
    office layer (slice 1 does not evaluate them).
@@ -66,11 +72,13 @@ are byte-identical, so the pilot conversion below covers both).
    the conversion auditable and reversible to the original.
 5. **Acceptance**: open the converted copy in WordCraft; `matn.status` must
    list exactly the manifest variables as `unfilled`; fill them
-   (`matn.fill` / `matn.setAmount`); `matn.approve` must succeed and
-   `matn.verify` must report `valid: true` (including after the approved file
-   is saved and reopened — the digest normalizes `file.save` stamps); the
-   approved file must reopen in
-   Word as a normal restricted document. Keep original + converted +
+   (`matn.fill` / `matn.setAmount`); `matn.approve` — gated by this manifest
+   (mandatory variables filled, tafqit fields valid for their declared kind
+   and case) — writes the approved file and records its SHA-256 in the office
+   SQLite sidecar; `matn.verify` must report `valid: true` against the actual
+   file bytes (an approved document is never restamped on save, so the
+   fingerprinted bytes are the shipped bytes); the approved file must reopen
+   in Word as a normal restricted document. Keep original + converted +
    manifest together; never overwrite the original.
 
 ## Pilot (executed 2026-12-26)
@@ -94,10 +102,16 @@ fail-safe: unsupported syntaxes or ambiguous runs abort the conversion):
   reopens approved with `matn.verify` still `valid: true`. The engine test
   `pilot_acte_template_acceptance` pins the same flow in CI.
 
-One real bug surfaced and was fixed in `matn.rs` during the pilot: `file.save`
-restamps core properties/zoom on every write (as Word does), so a digest over
-unstamped bytes verified in-session but not after save/reopen. The approval
-digest now normalizes those stamps away (`attestation_digest`), on both sides.
+A slice-1 flaw surfaced during the pilot and was closed in phase 2
+(ADR-0002): `file.save` restamps core properties/zoom on every write (as Word
+does), so an in-document digest could not be the hash of the final file. The
+fingerprint is now external — SHA-256 over the actual saved bytes, recorded
+in SQLite at approval — and `file.save` never restamps an approved document,
+so approval, save, reopen and `matn.verify` all agree on the same bytes. The
+phase-2 pilot acceptance additionally pins: the manifest gate refusing a
+partial fill, the year tafqit as a native field surviving reopen, R2 written
+as a new file with R1's bytes and approval record untouched (R1 still
+verifies), and the lifecycle gates (index/export) over the recorded approval.
 
 `copie_acte.docx` is the identical original, so its conversion produces the
 same document bytes under its own manifest when its turn comes. Convert the

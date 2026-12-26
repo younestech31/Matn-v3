@@ -1,99 +1,107 @@
-# Phase 2 report — reverse-engineering Matn into WordCraft (slice 1)
+# Phase 2 report — reverse-engineering Matn into WordCraft (closed)
 
-Date: 2026-12-26. Branch: `arena/d5269a43-matn-v3` (PR #8).
-Reference (behavior/spec only): `younestech31/Matn` at `f9719cb`.
-Decisions: `docs/adr/0001-matn-live-session-binding.md`.
-Binding map: `word-mechanisms-map.md` (same folder). Templates:
-`template-migration.md` (same folder).
+Date: 2026-12-26. Branch: `arena/2c56190a-matn-v3` (from merged slice 1 /
+pilot, PR #9). Reference (behavior/spec only): `younestech31/Matn` at
+`f9719cb`. Decisions: `docs/adr/0001-matn-live-session-binding.md`, closed by
+`docs/adr/0002-tafqit-fields-external-fingerprint.md` (wins on conflict).
+Binding map: `word-mechanisms-map.md`. Templates: `template-migration.md`.
 
-## Arrangements completed before the slice
+## Arrangements completed before the slice (unchanged)
 
-1. **`Cargo.lock` regenerated, `--locked` restored.** A temporary CI workflow
-   regenerated the lock without the removed `wordcraft-web` member and pushed
-   it back; `ci.yml` again runs `cargo check -p wordcraft -p wordcraft-cli
-   --locked` on Windows.
+1. **`Cargo.lock` regenerated, `--locked` restored** (temporary CI workflow;
+   `ci.yml` runs `cargo check -p wordcraft -p wordcraft-cli --locked`).
 2. **Trial upstream sync measured**: 0 files changed on both sides since the
-   pinned SHA `0b66abce…` (upstream `86b80d6b…` touches 17 engine/ui/docs files
-   we did not modify). Recorded in `docs/upstream-sync.md`; the first real sync
-   is expected to be mechanical — re-measure before each sync.
-3. **Reference exploration**: Matn `lifecycle.py` (9 states + gates),
-   `approval.py` (attestation + SHA-256), `letters.py` + `test_letters.py`
-   (tafqit wording/goldens), `tokens.py` (token kinds/filters), and the 17
-   official templates (fingerprints in `template-migration.md`).
+   pinned SHA; recorded in `docs/upstream-sync.md`.
+3. **Reference exploration**: `lifecycle.py` (9 states + gates),
+   `approval.py` (attestation + SHA-256 of the produced DOCX),
+   `letters.py` goldens, `tokens.py`, the 17 official templates.
 
-## Bound in slice 1 (working, tested)
+## Phase 2 closing — bound and tested
 
 | Reference behavior | WordCraft binding | Where |
 |---|---|---|
-| Variable filled once, shown everywhere | Content control tag = key; `matn.fill` fills every repetition; value recorded in `matn.vars` custom property | `crates/engine/src/cmd/matn.rs` |
-| Tafqit words **with digits** (amount/date/area/count/year), `nom`/`gen` | `matn.setAmount` renders words+digits into the control; canonical numeric value kept in `matn.vars` | `matn.rs` + `matn/letters.rs` (port of `ce/letters.py`, goldens carried over) |
-| Approval gate (no unfilled variable) | `matn.approve` refuses while any body control shows its placeholder | `matn.rs` |
-| Attestation: signer + time + SHA-256 of the document | Custom properties `matn.signer/approved_at/revision/sha256`; hash over saved `.docx` bytes (hash field blanked, save stamps normalized away), recomputed by `matn.verify` on a clone; survives save/reopen | `matn.rs` |
-| Freeze after approval (edit refused) | Real `review.restrict` `readOnly` enforced inside `Session::run` | `matn.rs` → `review.restrict` (`cmd/protect.rs`) |
-| New revision after approval (`-R2`) | `matn.newVersion`: stop protection, clear attestation, `revision + 1`, values kept; allowed while frozen via one `always_allowed` exception | `matn.rs`, `cmd/protect.rs` |
-| State inspection | `matn.status` (pure): state/revision/signer/hash/variables/unfilled/protection | `matn.rs` |
+| One value, shown everywhere | Content-control tag = key; `matn.fill` fills every repetition. **The control content is the value** — `matn.status` reads it back from the document (manual edit → save → reopen stays consistent). The slice-1 `matn.vars` JSON duplicate was removed. | `cmd/matn.rs` |
+| Tafqit words **with digits**, `nom`/`gen`, amount/area/count/year/date | A **native field**: `{ =5888.64 \* MatnAmount }` inside the control. The instruction carries the source value; the cached result is the display. New `NumFormat` Arabic variants + `\* Matn…` switches evaluated by `wordcraft-layout::tafqit` (moved from `letters.rs`, which keeps parsing + goldens and delegates). Editing the field source + `references.updateFields` recomputes the words. Documented Word deviation (ADR-0002): Word preserves instruction + cached result and would fall back to digits on update. | `layout/src/tafqit.rs`, `layout/src/fields.rs`, `doc/src/section.rs`, `engine/src/cmd/table_formula.rs`, `cmd/references/fields.rs`, `cmd/matn.rs` |
+| Approval gate | `matn.approve` reads the **template manifest** (variables, kinds, mandatory flags): refuses an empty contract, a mandatory variable missing/empty/still a placeholder, a tafqit variable whose field is not a valid field of the declared kind/case, or an invalid state. Fallback control scan only for synthetic documents. | `cmd/matn.rs` (`approve_gate`) |
+| Attestation (who/when/which bytes) | Fingerprint is **external**: approval freezes, writes the file through `file.save`, hashes the **actual final bytes**, and records contract + revision + path + SHA-256 + attestation number (`ATT-YYYY-NNNN[-Rn]`) in SQLite. The document carries contract/approval ids, signer and time only. `matn.verify` hashes the real file bytes against the record. Integrity hash ≠ legal signature. | `cmd/matn.rs`, `cmd/matn/office.rs` |
+| Freeze after approval | **Session-level invariant** (ADR-0002 §3): while `matn.state = approved`, `Session::run_command` refuses every mutation — protection stop, `edit.undo`/`edit.redo`/`edit.undoTo` (pure specs that never reach `check_before`) included — on UI/CLI/MCP/control-channel alike; `cmd/protect::check_before` carries the same guard for mutating specs and `greyed_out` greys the ribbon. Sole exception: `matn.newVersion`. Reads, save, status, verify and office commands stay available. `file.save` never restamps an approved document, so the fingerprinted bytes are the shipped bytes. Variable controls also get `lockEdit`/`lockDelete` at approval. | `session/run.rs`, `cmd/protect.rs`, `session/history.rs` (`stamp_save`) |
+| New revision after approval (`-R2`) | `matn.newVersion` transforms a **clone** (attestation cleared, revision + 1, controls unlocked, protection lifted), writes it as a **new working-copy file** and adopts it. The approved original file and its SQLite record are untouched and keep verifying; the office contract takes the reference side hop back to `DRAFTED`. | `cmd/matn.rs` |
+| Office registry + lifecycle | One local SQLite sidecar in the engine (`matn/office.rs`, rusqlite bundled, `PRAGMA user_version` migrations, file-access gateway for all other reads): contracts, parties, approvals, audit — **no contract text**. Nine states `DEPOSIT → … → ARCHIVED` with the reference gates (indexing: approved + type + declared value + ≥1 party; export: approved + indexed + hash valid; registration/publication/delivery/archive refs). Commands `matn.contract`, `matn.transition`, `matn.officeStatus` are pure beside the document. | `cmd/matn/office.rs`, `cmd/matn.rs` |
 
-Verification: `cargo test -p wordcraft-engine --lib matn` in CI (Windows):
-16 tests — tafqit goldens (exact money words, normalization incl. Arabic-Indic
-digits/separators, date/area/ordinal goldens, error cases), SHA-256 NIST
-vectors, save determinism, end-to-end (fill → tafqit → approve → edit refused →
-verify → new revision → editable again), gate refusal, tamper detection.
+Real-template MVP (`assets/templates/matn/acte.docx` + manifest, original
+untouched): controls match the manifest exactly → manifest gate refuses a
+partial fill → fill (repeated tags included) → year tafqit as a native field
+→ approve → external fingerprint verifies → freeze refusals → R2 is a new
+file, R1 bytes/record unchanged → R1 reopens approved and verifies →
+lifecycle indexed/exported. Pinned by `pilot_acte_template_acceptance`.
 
-## Not bound yet (gaps)
+## Defects found by the closing diagnostics (all fixed)
 
-- **Template conversion**: pilot `acte.docx` converted (see addendum below);
-  the remaining 16 official templates are not converted yet — one at a time,
-  each with its own manifest.
-- **Office side layer**: SQLite registry (contracts, persons/parties, vault,
-  audit, attestation numbering `ATT-YYYY-NNNN`) — the document carries the
-  cryptographic core now; numbering/records come with the side layer.
-- **Lifecycle beyond approved**: indexing (type + declared value + first party),
-  official export, registration/publication/delivery/archive gates stay in the
-  reference spec until the side layer lands.
-- **Mandatory vs optional variables**: the approval gate is placeholder-strict;
-  per-variable mandatory flags arrive with the conversion manifest.
-- **Field path for tafqit**: `CardText`/`DollarText` field formats (with an
-  Arabic switch) not used; slice 1 uses control display + numeric record.
-- **Parties & clauses**: Repeating Section / mail-merge parties and Quick Parts
-  clause library not bound yet.
-- **Second freeze defense**: control `lockEdit` flags are not set by
-  `matn.approve` (Restrict Editing alone currently freezes); evaluate.
-- **Arabic proofing**: `review.spelling` exists; Arabic language packs are a
-  separate later item.
+- Rust 2024 reserves `gen`: a tafqit test binding broke rustfmt parsing (the
+  first diag `fmt` failure); renamed. The new `NumFormat` variants also needed
+  arms in the `ooxml()` name mapping (extension names, outside `ALL`).
+- `tafqit::date_words` shadowed its `day` parameter with the ordinal text, so
+  the ISO parenthetical printed the Arabic day word; caught by the ported
+  layout tests, fixed at the core (`letters.rs` delegates there).
+- `edit.undo`/`edit.redo` are pure specs: the first freeze test showed redo
+  *succeeding* on an approved document. The invariant moved up into
+  `Session::run_command` (above), covering pure undo/redo explicitly.
+- The architecture tests (`file_access`, hostile-params) proved the first cut
+  touched the filesystem directly and defaulted the sidecar into the working
+  directory. Reads now go through the `crate::io` gateway and the office path
+  never defaults into the cwd (param → env → beside the document/approved
+  file → refuse).
+
+## Verification evidence
+
+Windows (`windows-latest`) temporary diag workflow (removed at close; its
+push-back logs were read from the branch):
+
+- `cargo fmt --all` exit 0; `cargo check -p wordcraft-layout -p
+  wordcraft-engine` exit 0.
+- `cargo test -p wordcraft-layout`: 1226 passed (incl. the tafqit goldens:
+  amount/area/count/year/date words with digits, `nom`/`gen`).
+- `cargo test -p wordcraft-engine --lib`: 2409 passed, **1 failed** —
+  `cmd::packs::tests::swiss_german_and_portugal_portuguese_keep_their_languages_rules`
+  (“German hyphenates Zusammenarbeit”: language-pack data absent on the
+  runner), in code phase 2 does not touch; it failed identically in the first
+  full-suite diag run. The layout suite shows the same class of pre-existing
+  environment failures (4 hyphenation-pattern tests). The permanent CI gate
+  (`ci.yml`: fmt check, `cargo check --locked` for the desktop app + CLI,
+  `cargo test --locked -p wordcraft-engine --lib matn` — 21 Matn-module
+  tests, all passing) is unaffected by them.
+- Matn tests pin: repeated-tag fill, tafqit kinds + `nom`/`gen` + errors,
+  field source edit → `updateFields` → recomputed words, field survival
+  across save/reopen, manual edit → status after reopen (no stored copy),
+  approval freeze across insert/fill/setAmount/undo/redo/unprotect/
+  control-properties, tamper detection against the SQLite record, approved
+  save byte-identical (no restamp), R1/R2 file + record isolation, lifecycle
+  indexing/export gates and refs, the manifest gate, and the real-template
+  pilot flow.
+
+## Not tested / remaining
+
+- **Visual check in Microsoft Word** of the converted pilot and of an
+  approved file (Word shows the cached tafqit result and preserves the
+  instruction; its own field update falls back to digits — ADR-0002). No Word
+  instance is available in CI.
+- **The other 16 templates** are not converted (one at a time, each with its
+  manifest and fingerprint check; `copie_acte.docx` is the identical original
+  as `acte.docx`).
+- **Full-suite environment failures** above (hyphenation/language packs) —
+  pre-existing on the runner, untouched by phase 2.
+- Map-only mechanisms (per `word-mechanisms-map.md`): Quick Parts clause
+  library, Repeating Section parties + Mail Merge, Arabic proofing packs.
+
+## Out of scope (unchanged)
+
+All 17 templates at once, a Python port, OOXML rewriting, separate
+editors/engines, accounting/RBAC/cloud/vault/biometrics, non-Windows targets.
 
 ## Phase 3 priorities
 
-1. Pilot-convert `acte.docx` per `template-migration.md`; run the full flow on
-   the real template through `wordcraft-cli` (open → status → fill/tafqit →
-   approve → verify → new revision), original + fingerprint untouched.
-2. Thin SQLite office layer beside the session: contract registry, lifecycle
-   states/gates from the reference, attestation numbering, audit trail.
-3. Conversion manifest as data (variable kinds, mandatory flags, currency/case
-   per tafqit variable) consumed by the approval gate.
-4. Parties (repeating section) and the clause library (Quick Parts/AutoText).
-5. First real upstream sync (expected mechanical; see `docs/upstream-sync.md`).
-
-## Pilot conversion addendum (2026-12-26)
-
-`acte.docx` is converted per `template-migration.md`:
-`tools/matn/convert_template.py` produced `assets/templates/matn/acte.docx`
-(SHA-256 `dfa18a27…`) + `acte.manifest.json` (10 variables; `anne2lettre_acte`
-kind `year`; `${block}` → block Rich Text control). The full CLI flow passed
-on the real template — status unfilled == manifest variables, fill/tafqit,
-approve R1, verify, edit refused while frozen, new revision R2 re-approved,
-saved file reopens approved and verifies — evidence in
-`docs/reverse-engineering/pilot-acceptance/`, pinned in CI by
-`pilot_acte_template_acceptance`.
-
-The pilot caught one slice-1 flaw: `file.save` restamps core properties/zoom
-on every write, so the approval digest (computed over unstamped bytes) failed
-after save/reopen. `attestation_digest` now normalizes the stamps in the
-preimage (`matn_verify_survives_save_stamps` pins it); the attestation row
-above is updated accordingly. Remaining: the other 16 templates, one at a time.
-
-## Constraints honored
-
-No document-engine behavior changes outside the isolated `matn.*` module (plus
-the one-line `protect.rs` allowlist exception); no new dependencies (local
-SHA-256); no parallel text/XML engine; originals untouched; Windows-only CI
-green with `--locked`.
+1. Convert the remaining templates one by one (manifest + acceptance each).
+2. Parties in the document (Repeating Section) + clause library (Quick
+   Parts), office parties already recorded in SQLite.
+3. First real upstream sync (expected mechanical; re-measure first).
+4. Word visual pass on the pilot fleet; Arabic language packs for proofing.
