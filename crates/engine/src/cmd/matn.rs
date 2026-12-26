@@ -226,7 +226,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     }
     let controls = s.doc.control_ranges(StoryRef::Body);
     if controls.is_empty() {
-        return Err(CmdError::Disabled("matn.approve: the document has no Matn variables (content controls)"));
+        return Err(CmdError::Disabled("matn.approve: the document has no Matn variables (content controls)".into()));
     }
     let unfilled: Vec<String> = controls.iter().filter(|r| r.control.showing_placeholder).map(|r| r.control.tag.clone()).collect();
     if !unfilled.is_empty() {
