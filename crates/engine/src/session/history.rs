@@ -160,6 +160,13 @@ impl Session {
     /// front end that writes the bytes itself (the web build's download, #262). Like Word, the
     /// document also keeps the zoom it is shown at (#995).
     pub fn stamp_save(&mut self) {
+        // An approved (frozen) Matn document keeps the exact save stamps it was
+        // fingerprinted with at approval: restamping would change the saved
+        // bytes behind the office record (ADR-0002 §3). Every other save stamps
+        // as Word does.
+        if crate::cmd::protect::is_approved(&self.doc) {
+            return;
+        }
         self.doc.settings.zoom = crate::cmd::view::saved_zoom(&self.view);
         let core = &mut self.doc.core;
         core.modified = crate::cmd::saved_iso();

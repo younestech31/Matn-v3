@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: matn-diag-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   diag:
@@ -55,7 +55,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p matn-diag-logs
-          cargo test -p wordcraft-layout matn_tafqit > matn-diag-logs/layout-tafqit.log 2>&1
+          cargo test -p wordcraft-layout > matn-diag-logs/layout-tafqit.log 2>&1
           echo "layout tafqit exit: $?" >> matn-diag-logs/layout-tafqit.log
           tail -n 60 matn-diag-logs/layout-tafqit.log
       - name: Engine matn tests
@@ -63,7 +63,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p matn-diag-logs
-          cargo test -p wordcraft-engine --lib matn > matn-diag-logs/engine-matn.log 2>&1
+          cargo test -p wordcraft-engine --lib > matn-diag-logs/engine-matn.log 2>&1
           echo "engine matn exit: $?" >> matn-diag-logs/engine-matn.log
           tail -n 80 matn-diag-logs/engine-matn.log
       - name: Push fmt fixes, lock and logs back

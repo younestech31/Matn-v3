@@ -1,36 +1,51 @@
 //! Matn office commands for the live `Session`: the Algerian notarial properties of the
 //! reference Matn system (younestech31/Matn), bound into WordCraft's existing Word
-//! mechanisms instead of a parallel text/XML engine.
+//! mechanisms instead of a parallel text/XML engine (ADR-0001, superseded where
+//! ADR-0002 disagrees).
 //!
-//! Binding (see `docs/reverse-engineering/word-mechanisms-map.md` and
-//! `docs/adr/0001-matn-live-session-binding.md`):
+//! Binding:
 //!
-//! - a Matn variable is a body content control whose **tag** is the variable key;
-//!   `matn.fill` / `matn.setAmount` write the control's content (once per repetition)
-//!   and record the canonical value in the `matn.vars` document custom property;
-//! - tafqit (تفقيط) renders the words **with the digits** into the control while the
-//!   numeric value stays available in `matn.vars` — never a pasted text run that loses
-//!   the number;
-//! - approval (`matn.approve`) refuses while a variable still shows its placeholder,
-//!   records signer/time/revision and the SHA-256 of the saved `.docx` bytes in custom
-//!   properties (`matn.state`, `matn.signer`, `matn.approved_at`, `matn.revision`,
-//!   `matn.sha256`), then freezes the document with the real Restrict Editing
-//!   (`review.restrict`, readOnly); `matn.verify` recomputes the hash on a clone with
-//!   the stored hash blanked and the save stamps (core properties, zoom) normalized
-//!   away — `file.save` restamps them on every write, like Word — so the attestation
-//!   agrees in-session and after the approved file is saved and reopened;
-//! - `matn.newVersion` starts the next revision (the reference `-R2` step): it stops
-//!   the protection, clears the attestation and bumps `matn.revision`, keeping the
-//!   variable values for editing.
-//!
-//! The office data that in Matn lives in SQLite (persons, vault, audit, attestation
-//! numbering) is a later side layer; the document in the session stays the contract.
+//! - a Matn variable is a body content control whose **tag** is the variable key.
+//!   There is exactly one source of truth per variable: for a plain-text variable
+//!   it is the control's content (read back by `matn.status`, never a stored copy —
+//!   the slice-1 `matn.vars` JSON duplicate is gone); for a tafqit variable it is
+//!   the **field instruction** (`{ =5888.64 \* MatnAmount }` inside the control),
+//!   whose cached result is the display. `matn.setAmount` writes that field, and
+//!   editing its source then running `references.updateFields` recomputes the
+//!   Arabic words through the native field evaluator (`wordcraft_layout::tafqit`);
+//! - approval (`matn.approve`) runs the manifest gate (the conversion record
+//!   beside each converted template: variables, kinds, mandatory flags), freezes
+//!   the document with the real Restrict Editing plus `lockEdit`/`lockDelete` on
+//!   the variable controls, and records the attestation in the office SQLite
+//!   sidecar (`mod office`): contract, revision, signer, file path and the
+//!   SHA-256 of the **final saved `.docx` bytes**. The document itself carries
+//!   only `matn.contract_id`, `matn.approval_id`, `matn.signer`,
+//!   `matn.approved_at`, `matn.revision` — never a hash of itself. While approved,
+//!   `Session` refuses every mutation except `matn.newVersion` (see
+//!   `cmd::protect`), and `file.save` does not restamp the frozen document, so
+//!   the fingerprinted bytes are the bytes that ship. `matn.verify` hashes the
+//!   actual file bytes against the SQLite record. That hash is file integrity,
+//!   not a legal digital signature;
+//! - `matn.newVersion` never unfreezes the approved original: it transforms a
+//!   clone (attestation cleared, revision + 1, controls unlocked, protection
+//!   lifted), writes it as a **new working copy file**, and adopts the clone.
+//!   The approved file on disk and its SQLite approval record are untouched, so
+//!   the previous revision still verifies;
+//! - the office lifecycle (the reference's nine states and gates) lives in the
+//!   SQLite sidecar beside the session: `matn.contract`, `matn.transition`,
+//!   `matn.officeStatus`. No contract text is copied into SQLite.
 
 pub mod letters;
+pub mod office;
+
+use std::collections::HashSet;
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use wordcraft_doc::control::ControlRange;
+use wordcraft_doc::control::{ControlLock, ControlRange};
+use wordcraft_doc::para::{InlineObject, OBJ};
 use wordcraft_doc::props::CharProps;
+use wordcraft_doc::section::NumFormat;
 use wordcraft_doc::{Document, Pos, StoryRef};
 
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
@@ -39,24 +54,33 @@ const LOC: &str = "Matn › Office";
 
 const STATE_PROP: &str = "matn.state";
 const REVISION_PROP: &str = "matn.revision";
-const VARS_PROP: &str = "matn.vars";
+const CONTRACT_ID_PROP: &str = "matn.contract_id";
+const APPROVAL_ID_PROP: &str = "matn.approval_id";
 const SIGNER_PROP: &str = "matn.signer";
 const APPROVED_AT_PROP: &str = "matn.approved_at";
+/// The slice-1 in-document hash property: no longer written, removed when an
+/// old approved document is opened into the new model.
 const SHA256_PROP: &str = "matn.sha256";
+/// The slice-1 duplicate variable store: no longer written or read.
+const VARS_PROP: &str = "matn.vars";
 
 const CANT_EDIT: &str = "The contents of this content control can't be edited.";
 
 pub fn specs() -> Vec<CommandSpec> {
     const FILL: &str = r#"{"tag": string, "value": string}"#;
-    const SET_AMOUNT: &str = r#"{"tag": string, "value": string | number, "kind"?: "amount" | "area" | "count" | "date" | "year", "case"?: "nom" | "gen", "withNumbers"?: bool, "currency"?: string}"#;
-    const APPROVE: &str = r#"{"signer"?: string}"#;
+    const SET_AMOUNT: &str = r#"{"tag": string, "value": string | number, "kind"?: "amount" | "area" | "count" | "date" | "year", "case"?: "nom" | "gen"}"#;
+    const APPROVE: &str = r#"{"signer"?: string, "office"?: string (SQLite path), "path"?: string (approved file to write), "contractId"?: string, "type"?: string, "value"?: string | number (authorized value), "parties"?: [{"name": string, "role"?: string}], "manifestPath"?: string, "manifest"?: object}"#;
+    const NEW_VERSION: &str = r#"{"path"?: string (new working copy), "office"?: string}"#;
     vec![
         CommandSpec::new("matn.fill", "Matn: Fill Variable", LOC, fill).params(FILL).when(not_approved),
-        CommandSpec::new("matn.setAmount", "Matn: Set Amount (Tafqit)", LOC, set_amount).params(SET_AMOUNT).when(not_approved),
+        CommandSpec::new("matn.setAmount", "Matn: Set Amount (Tafqit Field)", LOC, set_amount).params(SET_AMOUNT).when(not_approved),
         CommandSpec::new("matn.approve", "Matn: Approve (Freeze)", LOC, approve).params(APPROVE).when(not_approved),
-        CommandSpec::new("matn.newVersion", "Matn: New Revision", LOC, new_version),
+        CommandSpec::new("matn.newVersion", "Matn: New Revision (New Copy)", LOC, new_version).params(NEW_VERSION),
         CommandSpec::new("matn.status", "Matn: Status", LOC, status).pure(),
-        CommandSpec::new("matn.verify", "Matn: Verify Approval", LOC, verify).pure(),
+        CommandSpec::new("matn.verify", "Matn: Verify Approval", LOC, verify).pure().params(r#"{"office"?: string, "path"?: string, "contractId"?: string, "revision"?: number}"#),
+        CommandSpec::new("matn.contract", "Matn: Office Contract", LOC, contract_create).pure().params(r#"{"office"?: string, "ref"?: string, "type"?: string, "value"?: string | number, "parties"?: [{"name": string, "role"?: string}]}"#),
+        CommandSpec::new("matn.transition", "Matn: Lifecycle Transition", LOC, transition).pure().params(r#"{"office"?: string, "contractId": string, "to": "DRAFTED|APPROVED|INDEXED|EXPORTED|REGISTERED|PUBLISHED|DELIVERED|ARCHIVED", "path"?: string, "type"?: string, "value"?: string | number, "parties"?: [{"name": string, "role"?: string}], "registrationRef"?: string, "publicationRef"?: string, "deliveryRef"?: string, "archiveRef"?: string}"#),
+        CommandSpec::new("matn.officeStatus", "Matn: Office Status", LOC, office_status).pure().params(r#"{"office"?: string, "contractId"?: string}"#),
     ]
 }
 
@@ -70,16 +94,6 @@ fn revision_of(s: &Session) -> i64 {
 
 fn not_approved(s: &Session) -> Option<&'static str> {
     if state_of(s) == "approved" { Some("the document is approved (frozen): use matn.newVersion to start a new revision") } else { None }
-}
-
-fn vars_of(s: &Session) -> serde_json::Map<String, Value> {
-    s.doc.custom_prop(VARS_PROP).and_then(|v| serde_json::from_str::<Value>(v).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default()
-}
-
-fn store_var(s: &mut Session, tag: &str, stored: &str) {
-    let mut vars = vars_of(s);
-    vars.insert(tag.to_string(), Value::String(stored.to_string()));
-    s.doc.set_custom_prop(VARS_PROP, &Value::Object(vars).to_string());
 }
 
 /// The formatting written text takes inside a control: the control's run properties over
@@ -118,11 +132,9 @@ fn content_base_props(s: &Session, r: &ControlRange) -> CharProps {
     p
 }
 
-/// Fill every body content control tagged `tag` with `text`, last first so earlier
-/// positions stay valid. Returns the count filled and the position after the first
-/// (earliest) filled control, for the caret.
-fn fill_tag(s: &mut Session, tag: &str, text: &str) -> Result<(usize, Pos), CmdError> {
-    let mut ranges: Vec<ControlRange> = s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.tag == tag).collect();
+/// The body controls tagged `tag`; an error when there are none or any is locked.
+fn tagged_controls(s: &Session, tag: &str) -> Result<Vec<ControlRange>, CmdError> {
+    let ranges: Vec<ControlRange> = s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.tag == tag).collect();
     if ranges.is_empty() {
         return Err(CmdError::Failed(format!("matn: no content control with tag {tag:?} in the document body")));
     }
@@ -130,6 +142,15 @@ fn fill_tag(s: &mut Session, tag: &str, text: &str) -> Result<(usize, Pos), CmdE
         s.status = CANT_EDIT.to_string();
         return Err(CmdError::Failed(format!("matn: the content control {tag:?} can't be edited (locked)")));
     }
+    Ok(ranges)
+}
+
+/// Fill every body content control tagged `tag` with `text`, last first so earlier
+/// positions stay valid. Returns the count filled and the position after the first
+/// (earliest) filled control, for the caret. The control content IS the value:
+/// nothing is stored anywhere else.
+fn fill_tag(s: &mut Session, tag: &str, text: &str) -> Result<(usize, Pos), CmdError> {
+    let mut ranges = tagged_controls(s, tag)?;
     ranges.sort_by(|a, b| b.start.cmp(&a.start));
     let mut caret = ranges[0].start.clone();
     for r in &ranges {
@@ -145,6 +166,110 @@ fn fill_tag(s: &mut Session, tag: &str, text: &str) -> Result<(usize, Pos), CmdE
     Ok((ranges.len(), caret))
 }
 
+/// The first Matn tafqit field inside a control's content: its instruction and
+/// cached result. The instruction is the variable's source of truth.
+fn control_field(doc: &Document, r: &ControlRange) -> Option<(String, String)> {
+    let a = r.content_start();
+    for path in doc.paths_between(&a, &r.end) {
+        let Some(p) = doc.para(a.story, &path) else { continue };
+        let from = if path == a.path { a.off } else { 0 };
+        let to = if path == r.end.path { r.end.off } else { p.len() };
+        let mut k = p.text.get(..from).map(|t| t.chars().filter(|c| *c == OBJ).count()).unwrap_or(0);
+        for c in p.text.get(from..to.max(from)).unwrap_or("").chars() {
+            if c == OBJ {
+                if let Some(InlineObject::Field { instr, result, .. }) = p.objects.get(k)
+                    && is_tafqit_instr(instr)
+                {
+                    return Some((instr.clone(), result.clone()));
+                }
+                k += 1;
+            }
+        }
+    }
+    None
+}
+
+/// Whether `instr` is a Matn tafqit formula field, by its `\* Matn…` switch.
+fn is_tafqit_instr(instr: &str) -> bool {
+    matches!(
+        wordcraft_layout::fields::format_switch(instr),
+        Some(
+            NumFormat::ArabicAmount
+                | NumFormat::ArabicAmountGen
+                | NumFormat::ArabicArea
+                | NumFormat::ArabicAreaGen
+                | NumFormat::ArabicCount
+                | NumFormat::ArabicCountGen
+                | NumFormat::ArabicYear
+                | NumFormat::ArabicDate
+                | NumFormat::ArabicDateGen
+        )
+    )
+}
+
+/// The `\*` switch literal for a tafqit kind and case, with its `NumFormat`.
+fn switch_for(kind: &str, genitive: bool) -> Option<(&'static str, NumFormat)> {
+    Some(match (kind, genitive) {
+        ("amount", false) => ("MatnAmount", NumFormat::ArabicAmount),
+        ("amount", true) => ("MatnAmountGen", NumFormat::ArabicAmountGen),
+        ("area", false) => ("MatnArea", NumFormat::ArabicArea),
+        ("area", true) => ("MatnAreaGen", NumFormat::ArabicAreaGen),
+        ("count", false) => ("MatnCount", NumFormat::ArabicCount),
+        ("count", true) => ("MatnCountGen", NumFormat::ArabicCountGen),
+        ("year", _) => ("MatnYear", NumFormat::ArabicYear),
+        ("date", false) => ("MatnDate", NumFormat::ArabicDate),
+        ("date", true) => ("MatnDateGen", NumFormat::ArabicDateGen),
+        _ => return None,
+    })
+}
+
+/// The switch literal a `NumFormat` came from (for status reports).
+fn switch_name(fmt: NumFormat) -> Option<&'static str> {
+    Some(match fmt {
+        NumFormat::ArabicAmount => "MatnAmount",
+        NumFormat::ArabicAmountGen => "MatnAmountGen",
+        NumFormat::ArabicArea => "MatnArea",
+        NumFormat::ArabicAreaGen => "MatnAreaGen",
+        NumFormat::ArabicCount => "MatnCount",
+        NumFormat::ArabicCountGen => "MatnCountGen",
+        NumFormat::ArabicYear => "MatnYear",
+        NumFormat::ArabicDate => "MatnDate",
+        NumFormat::ArabicDateGen => "MatnDateGen",
+        _ => return None,
+    })
+}
+
+const TAFQIT_KINDS: [&str; 5] = ["amount", "area", "count", "date", "year"];
+
+/// The numeric source a tafqit instruction carries (`=5888.64 \* MatnAmount` →
+/// `5888.64`; a date source is the `YYYYMMDD` integer).
+fn field_source(instr: &str) -> &str {
+    let body = instr.trim_start().strip_prefix('=').unwrap_or(instr.trim_start());
+    let token = body.split_whitespace().next().unwrap_or("");
+    token.split('\\').next().unwrap_or(token)
+}
+
+/// What a tafqit field with this source shows, through the linguistic core the
+/// native evaluator uses; `None` when the source is not a valid value of its kind.
+fn tafqit_display(kind: &str, genitive: bool, source: &str) -> Option<String> {
+    let value: f64 = source.trim().parse().ok()?;
+    match kind {
+        "amount" => wordcraft_layout::tafqit::amount_value_words(value, genitive),
+        "area" => wordcraft_layout::tafqit::area_value_words(value, genitive),
+        "count" => wordcraft_layout::tafqit::count_value_words(value, genitive),
+        "year" => wordcraft_layout::tafqit::year_value_words(value),
+        "date" => wordcraft_layout::tafqit::date_value_words(value, genitive),
+        _ => None,
+    }
+}
+
+/// Whether a control content field is a valid tafqit field of exactly `kind`
+/// (and case): right switch, and a source value the wording core accepts.
+fn tafqit_field_valid(instr: &str, kind: &str, genitive: bool) -> bool {
+    let Some((_, fmt)) = switch_for(kind, genitive) else { return false };
+    wordcraft_layout::fields::format_switch(instr) == Some(fmt) && tafqit_display(kind, genitive, field_source(instr)).is_some()
+}
+
 fn value_to_raw(v: &Value) -> Result<String, CmdError> {
     match v.get("value") {
         Some(Value::String(x)) => Ok(x.clone()),
@@ -153,19 +278,21 @@ fn value_to_raw(v: &Value) -> Result<String, CmdError> {
     }
 }
 
-/// `matn.fill`: set the content of every control with this tag to `value`, and record
-/// `value` as the variable's stored value.
+/// `matn.fill`: set the content of every control with this tag to `value`. The
+/// control content is the value — `matn.status` reads it back from the document.
 fn fill(s: &mut Session, v: &Value) -> CmdResult {
     let tag = p::req_str(v, "tag")?.to_string();
     let value = p::req_str(v, "value")?.to_string();
     let (filled, end) = fill_tag(s, &tag, &value)?;
-    store_var(s, &tag, &value);
     s.sel = Selection::caret(end);
     Ok(json!({"tag": tag, "value": value, "filled": filled}))
 }
 
-/// `matn.setAmount`: tafqit a value into the control(s) tagged `tag`. The control shows
-/// the words with the digits; `matn.vars` keeps the canonical numeric value.
+/// `matn.setAmount`: write the tafqit **field** for `tag` — the instruction
+/// carries the source value (`=5888.64 \* MatnAmount`), the cached result is the
+/// Arabic words with the digits. Editing the field's source and running
+/// `references.updateFields` recomputes the words natively; nothing numeric is
+/// stored anywhere else.
 fn set_amount(s: &mut Session, v: &Value) -> CmdResult {
     let tag = p::req_str(v, "tag")?.to_string();
     let raw = value_to_raw(v)?;
@@ -174,17 +301,27 @@ fn set_amount(s: &mut Session, v: &Value) -> CmdResult {
         None => letters::Case::Nom,
         Some(c) => letters::Case::parse(c).map_err(|e| CmdError::Params(format!("`case`: {e}")))?,
     };
-    let with_numbers = p::bool(v, "withNumbers").unwrap_or(true);
-    let currency = p::str(v, "currency").unwrap_or(letters::DEFAULT_CURRENCY);
+    let genitive = case.is_gen();
+    if p::bool(v, "withNumbers") == Some(false) {
+        return Err(CmdError::Params("`withNumbers: false` is not supported: a Matn tafqit field always shows the words with the digits".into()));
+    }
+    if let Some(currency) = p::str(v, "currency")
+        && currency != letters::DEFAULT_CURRENCY
+    {
+        return Err(CmdError::Params(format!(
+            "`currency` is fixed by the field switch in phase 2 ({})",
+            letters::DEFAULT_CURRENCY
+        )));
+    }
     let bad = |e: String| CmdError::Failed(e);
-    let (stored, display) = match kind {
+    let (source, display) = match kind {
         "amount" => {
             let cents = letters::parse_amount_cents(&raw).map_err(bad)?;
-            (letters::canonical_amount(cents), letters::amount_words_cents(cents, currency, case, with_numbers))
+            (letters::canonical_amount(cents), letters::amount_words_cents(cents, letters::DEFAULT_CURRENCY, case, true))
         }
         "area" => {
             let cents = letters::parse_amount_cents_area(&raw).map_err(bad)?;
-            (letters::canonical_amount(cents), letters::area_words_cents(cents, case, with_numbers))
+            (letters::canonical_amount(cents), letters::area_words_cents(cents, case, true))
         }
         "count" => {
             let cents = letters::parse_amount_cents(&raw).map_err(bad)?;
@@ -192,50 +329,281 @@ fn set_amount(s: &mut Session, v: &Value) -> CmdResult {
                 return Err(CmdError::Failed("العدد يجب أن يكون صحيحًا".into()));
             }
             let n = cents / 100;
-            (n.to_string(), letters::number_to_words(n, case, with_numbers).map_err(bad)?)
+            (n.to_string(), letters::number_to_words(n, case, true).map_err(bad)?)
         }
         "date" => {
             let d = letters::parse_date(&raw).map_err(bad)?;
-            (letters::iso_date(&d), letters::date_to_words(&d, case, with_numbers))
+            (
+                format!("{:04}{:02}{:02}", d.year, d.month, d.day),
+                letters::date_to_words(&d, case, true),
+            )
         }
         "year" => {
-            let d = letters::parse_date(&raw).map_err(bad)?;
-            (d.year.to_string(), letters::year_to_words(&d, with_numbers))
+            let trimmed = raw.trim();
+            let year = if !trimmed.is_empty() && trimmed.len() <= 4 && trimmed.bytes().all(|b| b.is_ascii_digit()) {
+                trimmed.parse::<i64>().map_err(|_| bad("ليست سنة صالحة".into()))?
+            } else {
+                i64::from(letters::parse_date(&raw).map_err(bad)?.year)
+            };
+            let display = wordcraft_layout::tafqit::year_words(year, true);
+            (year.to_string(), display)
         }
         other => {
             return Err(CmdError::Params(format!("unknown `kind` {other:?}: amount, area, count, date or year")));
         }
     };
-    let (filled, end) = fill_tag(s, &tag, &display)?;
-    store_var(s, &tag, &stored);
-    s.sel = Selection::caret(end);
-    Ok(json!({"tag": tag, "kind": kind, "stored": stored, "display": display, "filled": filled}))
+    let (switch, _) = switch_for(kind, genitive).expect("kind checked above");
+    let instr = format!("={source} \\* {switch}");
+    let mut ranges = tagged_controls(s, &tag)?;
+    ranges.sort_by(|a, b| b.start.cmp(&a.start));
+    let mut caret = ranges[0].start.clone();
+    for r in &ranges {
+        let props = fill_props(s, r);
+        let a = r.content_start();
+        s.doc.delete_range(&a, &r.end)?;
+        let after = s.doc.insert_object(
+            &a,
+            InlineObject::Field {
+                instr: instr.clone(),
+                result: display.clone(),
+                locked: false,
+                dirty: false,
+                code: false,
+                form: String::new(),
+            },
+            &props,
+        )?;
+        if let Some(c) = s.doc.control_mut(&r.start) {
+            c.showing_placeholder = false;
+        }
+        caret = after;
+    }
+    s.sel = Selection::caret(caret);
+    Ok(json!({"tag": tag, "kind": kind, "source": source, "instr": instr, "display": display, "filled": ranges.len()}))
 }
 
 fn save_docx(doc: &Document) -> Result<Vec<u8>, CmdError> {
     crate::io::save_bytes_opts("contract.docx", doc, &crate::io::ExportOptions::default()).map_err(CmdError::Failed)
 }
 
-/// The approval digest: SHA-256 over the saved `.docx` bytes with the stored hash
-/// blanked and the save stamps normalized away. `file.save` restamps the core
-/// properties (modified/created/last modified by/revision) and the zoom on every
-/// write, as Word does; blanking them here — in the approval preimage and in every
-/// verification alike — is what lets `matn.verify` agree in-session and after the
-/// approved file is saved and reopened.
-fn attestation_digest(doc: &Document) -> Result<String, CmdError> {
-    let mut doc = doc.clone();
-    doc.set_custom_prop(SHA256_PROP, "");
-    doc.core.modified.clear();
-    doc.core.created.clear();
-    doc.core.last_modified_by.clear();
-    doc.core.revision = 0;
-    doc.settings.zoom = None;
-    Ok(sha256_hex(&save_docx(&doc)?))
+/// Where the office sidecar lives for this session: the `office` param, then
+/// `MATN_OFFICE_PATH`, then beside the document (`contract.matn.sqlite3`), then
+/// a fixed name in the working directory.
+fn office_path(s: &Session, v: &Value) -> PathBuf {
+    if let Some(p) = p::str(v, "office")
+        && !p.trim().is_empty()
+    {
+        return PathBuf::from(p);
+    }
+    if let Ok(p) = std::env::var("MATN_OFFICE_PATH")
+        && !p.trim().is_empty()
+    {
+        return PathBuf::from(p);
+    }
+    if let Some(doc_path) = &s.path {
+        let mut beside = doc_path.clone();
+        beside.set_extension("matn.sqlite3");
+        return beside;
+    }
+    PathBuf::from("matn-office.sqlite3")
 }
 
-/// `matn.approve`: the reference approval gate (no variable left at its placeholder, a
-/// non-empty body), then signer/time/revision + the SHA-256 of the saved bytes into
-/// custom properties, then the real Restrict Editing freeze (readOnly, no password).
+fn parse_parties(v: &Value) -> Vec<(String, String)> {
+    match v.get("parties").and_then(Value::as_array) {
+        Some(list) => list
+            .iter()
+            .filter_map(|p| match p {
+                Value::String(name) => Some((name.clone(), String::new())),
+                Value::Object(_) => {
+                    let name = p::str(p, "name")?;
+                    Some((name.to_string(), p::str(p, "role").unwrap_or("").to_string()))
+                }
+                _ => None,
+            })
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+/// The authorized (declared) value in hundredths, when the params carry one.
+fn value_cents_param(v: &Value) -> Result<Option<i64>, CmdError> {
+    match v.get("value") {
+        None => Ok(None),
+        Some(Value::String(x)) => letters::parse_amount_cents(x).map(Some).map_err(CmdError::Failed),
+        Some(Value::Number(n)) => letters::parse_amount_cents(&n.to_string()).map(Some).map_err(CmdError::Failed),
+        Some(_) => Err(CmdError::Params("`value` must be a string or a number".into())),
+    }
+}
+
+fn contract_json(c: &office::Contract) -> Value {
+    json!({
+        "id": c.id,
+        "contractId": c.reference,
+        "ref": c.reference,
+        "type": c.ctype,
+        "state": c.state,
+        "stateAr": office::state_label_ar(&c.state),
+        "valueCents": c.value_cents,
+        "registrationRef": c.registration_ref,
+        "publicationRef": c.publication_ref,
+        "deliveryRef": c.delivery_ref,
+        "archiveRef": c.archive_ref,
+        "createdAt": c.created_at,
+        "updatedAt": c.updated_at,
+    })
+}
+
+fn lock_controls(doc: &mut Document, tags: Option<&HashSet<String>>) {
+    let ranges = doc.control_ranges(StoryRef::Body);
+    for r in &ranges {
+        let wanted = tags.is_none_or(|t| t.contains(&r.control.tag));
+        if wanted && r.control.lock == ControlLock::Unlocked
+            && let Some(c) = doc.control_mut(&r.start)
+        {
+            c.lock = ControlLock::SdtContentLocked;
+        }
+    }
+}
+
+fn unlock_controls(doc: &mut Document) {
+    let ranges = doc.control_ranges(StoryRef::Body);
+    for r in &ranges {
+        if r.control.lock == ControlLock::SdtContentLocked
+            && let Some(c) = doc.control_mut(&r.start)
+        {
+            c.lock = ControlLock::Unlocked;
+        }
+    }
+}
+
+/// One variable of a template manifest (the conversion record).
+struct ManifestVar {
+    tag: String,
+    kind: String,
+    genitive: bool,
+    mandatory: bool,
+}
+
+/// The loaded manifest: its template key and its variables.
+struct Manifest {
+    key: String,
+    vars: Vec<ManifestVar>,
+}
+
+fn parse_manifest(value: &Value) -> Result<Manifest, CmdError> {
+    let bad = |e: String| CmdError::Params(format!("matn.approve: invalid manifest: {e}"));
+    let vars = value
+        .get("variables")
+        .and_then(Value::as_array)
+        .ok_or_else(|| bad("`variables` list is required".into()))?
+        .iter()
+        .map(|var| {
+            let tag = var
+                .get("tag")
+                .or_else(|| var.get("name"))
+                .and_then(Value::as_str)
+                .filter(|t| !t.trim().is_empty())
+                .ok_or_else(|| bad("a variable has no `tag`".into()))?
+                .to_string();
+            let kind = var.get("kind").and_then(Value::as_str).unwrap_or("text").to_string();
+            let genitive = var.get("case").and_then(Value::as_str).is_some_and(|c| c.eq_ignore_ascii_case("gen"));
+            let mandatory = var
+                .get("mandatory")
+                .and_then(Value::as_bool)
+                .or_else(|| var.get("required").and_then(Value::as_bool))
+                .unwrap_or(true);
+            Ok(ManifestVar { tag, kind, genitive, mandatory })
+        })
+        .collect::<Result<Vec<_>, CmdError>>()?;
+    Ok(Manifest {
+        key: value.get("key").and_then(Value::as_str).unwrap_or("").to_string(),
+        vars,
+    })
+}
+
+/// The manifest from `manifestPath` (read from disk) or inline `manifest`;
+/// `None` when neither is given (the synthetic-document fallback gate).
+fn load_manifest(v: &Value) -> Result<Option<Manifest>, CmdError> {
+    if let Some(path) = p::str(v, "manifestPath") {
+        let text = std::fs::read_to_string(path).map_err(|e| CmdError::Failed(format!("matn.approve: cannot read manifest {path:?}: {e}")))?;
+        let value: Value = serde_json::from_str(&text).map_err(|e| CmdError::Failed(format!("matn.approve: manifest {path:?} is not JSON: {e}")))?;
+        return parse_manifest(&value).map(Some);
+    }
+    match v.get("manifest") {
+        Some(m) if !m.is_null() => parse_manifest(m).map(Some),
+        _ => Ok(None),
+    }
+}
+
+/// The approval gate. With a manifest: every mandatory variable must be filled
+/// in its declared form (a text control holding real content; a tafqit control
+/// holding a valid field of the manifest's kind and case), and the contract must
+/// have real content. Without one: the slice-1 scan (synthetic documents only).
+fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashSet<String>>, CmdError> {
+    if s.doc.plain_text(StoryRef::Body).trim().is_empty() {
+        return Err(CmdError::Disabled("matn.approve: the document body is empty".into()));
+    }
+    let controls = s.doc.control_ranges(StoryRef::Body);
+    match manifest {
+        Some(manifest) => {
+            if manifest.vars.is_empty() {
+                return Err(CmdError::Disabled("matn.approve: the manifest declares no variables".into()));
+            }
+            let mut problems: Vec<String> = Vec::new();
+            let mut tags = HashSet::new();
+            for var in &manifest.vars {
+                tags.insert(var.tag.clone());
+                let occ: Vec<&ControlRange> = controls.iter().filter(|r| r.control.tag == var.tag).collect();
+                if occ.is_empty() {
+                    if var.mandatory {
+                        problems.push(format!("{}: missing control", var.tag));
+                    }
+                    continue;
+                }
+                if var.kind == "text" {
+                    let filled = occ.iter().all(|r| {
+                        !r.control.showing_placeholder
+                            && (!s.doc.control_text(r).trim().is_empty() || control_field(&s.doc, r).is_some())
+                    });
+                    if var.mandatory && !filled {
+                        problems.push(var.tag.clone());
+                    }
+                } else if TAFQIT_KINDS.contains(&var.kind.as_str()) {
+                    let valid = occ.iter().all(|r| {
+                        control_field(&s.doc, r).is_some_and(|(instr, _)| tafqit_field_valid(&instr, &var.kind, var.genitive))
+                    });
+                    if var.mandatory && !valid {
+                        problems.push(format!("{}: invalid tafqit field", var.tag));
+                    }
+                } else {
+                    problems.push(format!("{}: unknown kind {:?}", var.tag, var.kind));
+                }
+            }
+            if problems.is_empty() {
+                Ok(Some(tags))
+            } else {
+                Err(CmdError::Disabled(format!("matn.approve: unfilled variables: {}", problems.join(", "))))
+            }
+        }
+        None => {
+            if controls.is_empty() {
+                return Err(CmdError::Disabled("matn.approve: the document has no Matn variables (content controls)".into()));
+            }
+            let unfilled: Vec<String> = controls.iter().filter(|r| r.control.showing_placeholder).map(|r| r.control.tag.clone()).collect();
+            if unfilled.is_empty() {
+                Ok(None)
+            } else {
+                Err(CmdError::Disabled(format!("matn.approve: unfilled variables: {}", unfilled.join(", "))))
+            }
+        }
+    }
+}
+
+/// `matn.approve`: the reference approval gate, then the freeze (Restrict
+/// Editing readOnly + control locks), then the external fingerprint: the
+/// approved file is written, its actual bytes hashed, and the attestation
+/// recorded in the office SQLite sidecar. The document carries the contract id,
+/// attestation number, signer, time and revision — never the final hash.
 fn approve(s: &mut Session, v: &Value) -> CmdResult {
     if state_of(s) == "approved" {
         return Err(CmdError::Disabled("matn.approve: already approved".into()));
@@ -243,17 +611,9 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     if super::protect::enforced(&s.doc) {
         return Err(CmdError::Disabled("matn.approve: stop protection before approving".into()));
     }
-    let controls = s.doc.control_ranges(StoryRef::Body);
-    if controls.is_empty() {
-        return Err(CmdError::Disabled("matn.approve: the document has no Matn variables (content controls)".into()));
-    }
-    let unfilled: Vec<String> = controls.iter().filter(|r| r.control.showing_placeholder).map(|r| r.control.tag.clone()).collect();
-    if !unfilled.is_empty() {
-        return Err(CmdError::Disabled(format!("matn.approve: unfilled variables: {}", unfilled.join(", "))));
-    }
-    if s.doc.plain_text(StoryRef::Body).trim().is_empty() {
-        return Err(CmdError::Disabled("matn.approve: the document body is empty".into()));
-    }
+    let manifest = load_manifest(v)?;
+    let lock_tags = approve_gate(s, manifest.as_ref())?;
+
     let signer = match p::str(v, "signer").map(str::trim).filter(|x| !x.is_empty()) {
         Some(x) => x.to_string(),
         None => {
@@ -261,69 +621,356 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
             if author.is_empty() { "المكتب".to_string() } else { author.to_string() }
         }
     };
+    let now = now_iso();
     let revision = revision_of(s);
+    let value_cents = value_cents_param(v)?;
+    let parties = parse_parties(v);
+    let ctype = p::str(v, "type").unwrap_or("").to_string();
+    let manifest_type = manifest.as_ref().map(|m| m.key.clone()).unwrap_or_default();
+
+    // The office record first: a contract must exist before its approval can be
+    // recorded, and opening the database must not leave a half-frozen document.
+    let mut db = office::Office::open(&office_path(s, v)).map_err(CmdError::Failed)?;
+    let ref_key = p::str(v, "contractId")
+        .map(str::to_string)
+        .or_else(|| s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string));
+    let contract = match &ref_key {
+        Some(key) => match db.find_contract(key).map_err(CmdError::Failed)? {
+            Some(c) => c,
+            None => db.create_contract(Some(key), &ctype, value_cents, &parties, &now).map_err(CmdError::Failed)?,
+        },
+        None => db.create_contract(None, &ctype, value_cents, &parties, &now).map_err(CmdError::Failed)?,
+    };
+    db.update_terms(contract.id, if ctype.is_empty() { &manifest_type } else { &ctype }, value_cents, &now).map_err(CmdError::Failed)?;
+    db.ensure_parties(contract.id, &parties, &now).map_err(CmdError::Failed)?;
+    let year = now.get(..4).unwrap_or("0000").to_string();
+    let number = db.next_attestation_number(&year, revision).map_err(CmdError::Failed)?;
+
+    // Freeze, then stamp the attestation identity (never the hash).
     s.run("review.restrict", &json!({"mode": "readOnly"}))?;
-    let approved_at = now_iso();
+    lock_controls(&mut s.doc, lock_tags.as_ref());
     s.doc.set_custom_prop(STATE_PROP, "approved");
     s.doc.set_custom_prop(REVISION_PROP, &revision.to_string());
+    s.doc.set_custom_prop(CONTRACT_ID_PROP, &contract.reference);
+    s.doc.set_custom_prop(APPROVAL_ID_PROP, &number);
     s.doc.set_custom_prop(SIGNER_PROP, &signer);
-    s.doc.set_custom_prop(APPROVED_AT_PROP, &approved_at);
-    let hash = attestation_digest(&s.doc)?;
-    s.doc.set_custom_prop(SHA256_PROP, &hash);
+    s.doc.set_custom_prop(APPROVED_AT_PROP, &now);
+    s.doc.remove_custom_prop(SHA256_PROP);
+    s.doc.remove_custom_prop(VARS_PROP);
+
+    // The fingerprint is over the final file bytes: write the approved file
+    // through `file.save` itself (as a copy, so nothing is adopted yet), then
+    // hash exactly what is on disk. A later save of the frozen document writes
+    // the same bytes, because an approved document is never restamped.
+    let target = p::str(v, "path").map(PathBuf::from).or_else(|| s.path.clone());
+    let Some(target) = target else {
+        return Err(CmdError::Params("matn.approve: `path` (or a document file already open) is required: the fingerprint is recorded over the final saved bytes".into()));
+    };
+    s.run("file.save", &json!({"path": target.to_string_lossy(), "copy": true}))?;
+    let bytes = std::fs::read(&target).map_err(|e| CmdError::Failed(format!("{}: {e}", target.display())))?;
+    let (file_path, hash) = (target.to_string_lossy().into_owned(), sha256_hex(&bytes));
+    let approval = db.record_approval(contract.id, revision, &number, &hash, &file_path, &signer, &now).map_err(CmdError::Failed)?;
+    s.path = Some(target.clone());
+    s.dirty = false;
     Ok(json!({
         "state": "approved",
         "revision": revision,
         "signer": signer,
-        "approvedAt": approved_at,
+        "approvedAt": now,
+        "approvalId": approval.number,
+        "contractId": contract.reference,
         "sha256": hash,
+        "path": file_path,
     }))
 }
 
-/// `matn.newVersion`: from the approved (frozen) state, stop the protection, clear the
-/// attestation and bump the revision, keeping the variable values — the reference
-/// `APPROVED → DRAFTED` new-revision step (its `-R2` suffix).
-fn new_version(s: &mut Session, _v: &Value) -> CmdResult {
+/// `matn.newVersion`: from the approved (frozen) state, open the next revision
+/// as a **new working copy**. A clone is transformed (protection lifted,
+/// attestation cleared, revision + 1, variable controls unlocked), written to
+/// the new path (derived `-R{n}` beside the approved file when none is given),
+/// and adopted as the session document. The approved original file and its
+/// SQLite approval record are never touched: revision N keeps verifying.
+fn new_version(s: &mut Session, v: &Value) -> CmdResult {
     if state_of(s) != "approved" {
         return Err(CmdError::Disabled("matn.newVersion: the document is not approved".into()));
     }
     let revision = revision_of(s) + 1;
-    s.run("review.restrict", &json!({"stop": true}))?;
-    s.doc.set_custom_prop(STATE_PROP, "drafted");
-    s.doc.set_custom_prop(REVISION_PROP, &revision.to_string());
-    s.doc.remove_custom_prop(SHA256_PROP);
-    s.doc.remove_custom_prop(APPROVED_AT_PROP);
-    s.doc.remove_custom_prop(SIGNER_PROP);
-    Ok(json!({"state": "drafted", "revision": revision}))
+    let mut next = s.doc.clone();
+    let st = &mut next.settings;
+    st.protection = None;
+    st.protect_formatting = false;
+    st.protect_hash.clear();
+    unlock_controls(&mut next);
+    next.set_custom_prop(STATE_PROP, "drafted");
+    next.set_custom_prop(REVISION_PROP, &revision.to_string());
+    next.remove_custom_prop(APPROVAL_ID_PROP);
+    next.remove_custom_prop(SIGNER_PROP);
+    next.remove_custom_prop(APPROVED_AT_PROP);
+    next.remove_custom_prop(SHA256_PROP);
+    next.remove_custom_prop(VARS_PROP);
+
+    let target = p::str(v, "path").map(PathBuf::from).or_else(|| {
+        s.path.as_ref().map(|approved| {
+            let mut p = approved.clone();
+            let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "contract".into());
+            p.set_file_name(format!("{stem}-R{revision}"));
+            p.set_extension("docx");
+            p
+        })
+    });
+    if let Some(path) = &target
+        && s.path.as_deref() == Some(path.as_path())
+    {
+        return Err(CmdError::Params("matn.newVersion: the new copy must not overwrite the approved original (choose a different `path`)".into()));
+    }
+    if let Some(path) = &target {
+        crate::io::save_path(path, &next).map_err(CmdError::Failed)?;
+    }
+    // The office follows the reference side hop APPROVED/INDEXED → DRAFTED for a
+    // new revision (best effort: the sidecar may not exist for this contract).
+    if let (Some(reference), Ok(mut db)) = (s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string), office::Office::open_existing(&office_path(s, v)))
+        && let Ok(Some(contract)) = db.find_contract(&reference)
+    {
+        let _ = db.transition(contract.id, "DRAFTED", false, None, &now_iso());
+        let _ = db.record_event(contract.id, "new_revision", &format!("revision {revision} opened as a new working copy"), &now_iso());
+    }
+    s.doc = next;
+    match &target {
+        Some(path) => {
+            s.path = Some(path.clone());
+            s.dirty = false;
+        }
+        // No file was written: this document is no longer the approved file, so
+        // a plain save must not silently overwrite it.
+        None => {
+            s.path = None;
+            s.dirty = true;
+        }
+    }
+    Ok(json!({
+        "state": "drafted",
+        "revision": revision,
+        "path": target.map(|p| p.to_string_lossy().into_owned()),
+    }))
 }
 
-/// `matn.status`: the Matn state recorded in the document, its variables and what is
-/// still unfilled.
-fn status(s: &mut Session, _v: &Value) -> CmdResult {
-    let variables = vars_of(s);
-    let unfilled: Vec<String> =
-        s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.showing_placeholder).map(|r| r.control.tag).collect();
-    Ok(json!({
+/// `matn.status`: the Matn state read back from the document itself — control
+/// contents for text variables, field instructions for tafqit ones — plus the
+/// variables still showing their placeholder. Nothing is read from a stored
+/// copy, so a manual edit followed by save/reopen is reflected exactly.
+fn status(s: &mut Session, v: &Value) -> CmdResult {
+    let controls = s.doc.control_ranges(StoryRef::Body);
+    let mut variables = serde_json::Map::new();
+    let mut unfilled: Vec<String> = Vec::new();
+    for r in &controls {
+        if r.control.showing_placeholder && !unfilled.contains(&r.control.tag) {
+            unfilled.push(r.control.tag.clone());
+        }
+        if variables.contains_key(&r.control.tag) {
+            continue;
+        }
+        let value = match control_field(&s.doc, r) {
+            Some((instr, result)) => {
+                let fmt = wordcraft_layout::fields::format_switch(&instr);
+                json!({
+                    "kind": "tafqit",
+                    "switch": fmt.and_then(switch_name),
+                    "source": field_source(&instr),
+                    "display": result,
+                })
+            }
+            None => json!({"kind": "text", "value": s.doc.control_text(r)}),
+        };
+        variables.insert(r.control.tag.clone(), value);
+    }
+    let mut out = json!({
         "state": state_of(s),
         "revision": revision_of(s),
         "signer": s.doc.custom_prop(SIGNER_PROP),
         "approvedAt": s.doc.custom_prop(APPROVED_AT_PROP),
-        "sha256": s.doc.custom_prop(SHA256_PROP),
+        "contractId": s.doc.custom_prop(CONTRACT_ID_PROP),
+        "approvalId": s.doc.custom_prop(APPROVAL_ID_PROP),
         "variables": variables,
         "unfilled": unfilled,
         "protection": s.doc.settings.protection,
+    });
+    // The approval record, when the sidecar exists for this contract.
+    if let Some(reference) = s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string)
+        && let Ok(db) = office::Office::open_existing(&office_path(s, v))
+        && let Ok(Some(contract)) = db.find_contract(&reference)
+        && let Ok(Some(approval)) = db.latest_approval(contract.id)
+    {
+        out["approval"] = json!({
+            "number": approval.number,
+            "revision": approval.revision,
+            "sha256": approval.sha256,
+            "filePath": approval.file_path,
+            "signer": approval.signer,
+            "approvedAt": approval.approved_at,
+        });
+        out["officeState"] = json!(contract.state);
+    }
+    Ok(out)
+}
+
+/// Whether the approved file on disk still hashes to `sha256`: reads the actual
+/// file bytes at `path` (the `path` param, else the session's file). `None`
+/// when no file can be read.
+fn file_matches(path: Option<&PathBuf>, sha256: &str) -> Option<bool> {
+    let path = path?;
+    let bytes = std::fs::read(path).ok()?;
+    Some(sha256_hex(&bytes) == sha256)
+}
+
+/// `matn.verify`: compare the **actual file bytes** of the approved document
+/// against the fingerprint recorded in the office SQLite sidecar at approval.
+/// (An integrity hash, not a legal signature.)
+fn verify(s: &mut Session, v: &Value) -> CmdResult {
+    let reference = p::str(v, "contractId")
+        .map(str::to_string)
+        .or_else(|| s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string));
+    let Some(reference) = reference else {
+        return Ok(json!({"valid": false, "reason": "not approved (no matn.contract_id)"}));
+    };
+    let revision = v.get("revision").and_then(Value::as_i64).unwrap_or_else(|| revision_of(s));
+    let db_path = office_path(s, v);
+    let db = match office::Office::open_existing(&db_path) {
+        Ok(db) => db,
+        Err(e) => return Ok(json!({"valid": false, "reason": e, "contractId": reference, "revision": revision})),
+    };
+    let contract = match db.find_contract(&reference) {
+        Ok(Some(c)) => c,
+        Ok(None) => return Ok(json!({"valid": false, "reason": "unknown contract in the office database", "contractId": reference, "revision": revision})),
+        Err(e) => return Ok(json!({"valid": false, "reason": e, "contractId": reference, "revision": revision})),
+    };
+    let approval = match db.approval_for(contract.id, revision) {
+        Ok(Some(a)) => a,
+        Ok(None) => {
+            return Ok(json!({
+                "valid": false,
+                "reason": format!("no approval record for revision {revision}"),
+                "contractId": contract.reference,
+                "revision": revision,
+            }));
+        }
+        Err(e) => return Ok(json!({"valid": false, "reason": e, "contractId": reference, "revision": revision})),
+    };
+    let path = p::str(v, "path").map(PathBuf::from).or_else(|| s.path.clone()).filter(|p| !p.as_os_str().is_empty());
+    let computed = match &path {
+        Some(p) => match std::fs::read(p) {
+            Ok(bytes) => Some(sha256_hex(&bytes)),
+            Err(e) => {
+                return Ok(json!({
+                    "valid": false,
+                    "reason": format!("cannot read {}: {e}", p.display()),
+                    "stored": approval.sha256,
+                    "contractId": contract.reference,
+                    "revision": revision,
+                }));
+            }
+        },
+        None => Some(sha256_hex(&save_docx(&s.doc)?)),
+    };
+    Ok(json!({
+        "valid": computed.as_deref() == Some(approval.sha256.as_str()),
+        "stored": approval.sha256,
+        "computed": computed,
+        "approvalId": approval.number,
+        "contractId": contract.reference,
+        "revision": revision,
+        "path": path.map(|p| p.to_string_lossy().into_owned()).or_else(|| Some(approval.file_path.clone())).filter(|p| !p.is_empty()),
     }))
 }
 
-/// `matn.verify`: recompute the approval hash exactly as approval computed it
-/// (stored hash blanked, save stamps normalized — see [`attestation_digest`]) and
-/// compare.
-fn verify(s: &mut Session, _v: &Value) -> CmdResult {
-    let stored = s.doc.custom_prop(SHA256_PROP).unwrap_or("").to_string();
-    if stored.is_empty() {
-        return Ok(json!({"valid": false, "reason": "not approved (no matn.sha256)"}));
+/// `matn.contract`: deposit a new contract in the office sidecar (state
+/// `DEPOSIT`), with its type, authorized value and parties when given.
+fn contract_create(s: &Session, v: &Value) -> CmdResult {
+    let mut db = office::Office::open(&office_path(s, v)).map_err(CmdError::Failed)?;
+    let ctype = p::str(v, "type").unwrap_or("");
+    let value_cents = value_cents_param(v)?;
+    let parties = parse_parties(v);
+    let reference = p::str(v, "ref").or_else(|| p::str(v, "contractId"));
+    let contract = db.create_contract(reference, ctype, value_cents, &parties, &now_iso()).map_err(CmdError::Failed)?;
+    Ok(contract_json(&contract))
+}
+
+/// `matn.transition`: move a contract along the nine-state lifecycle, applying
+/// the params (type, value, parties, integration refs) and enforcing the
+/// reference gate of the target state. Pure with respect to the document: the
+/// export gate hashes the approved file; the draft gate reads the session body.
+fn transition(s: &mut Session, v: &Value) -> CmdResult {
+    let key = match v.get("contractId") {
+        Some(Value::String(x)) => x.clone(),
+        Some(Value::Number(n)) => n.to_string(),
+        _ => return Err(CmdError::Params("`contractId` (string) is required".into())),
+    };
+    let to = p::req_str(v, "to")?;
+    let mut db = office::Office::open(&office_path(s, v)).map_err(CmdError::Failed)?;
+    let contract = db.find_contract(&key).map_err(CmdError::Failed)?.ok_or_else(|| CmdError::Failed(format!("matn.transition: unknown contract {key:?}")))?;
+    db.update_terms(contract.id, p::str(v, "type").unwrap_or(""), value_cents_param(v)?, &now_iso()).map_err(CmdError::Failed)?;
+    db.ensure_parties(contract.id, &parse_parties(v), &now_iso()).map_err(CmdError::Failed)?;
+    db.update_refs(
+        contract.id,
+        p::str(v, "registrationRef").unwrap_or(""),
+        p::str(v, "publicationRef").unwrap_or(""),
+        p::str(v, "deliveryRef").unwrap_or(""),
+        p::str(v, "archiveRef").unwrap_or(""),
+        &now_iso(),
+    ).map_err(CmdError::Failed)?;
+    let hash_valid = if to.eq_ignore_ascii_case("EXPORTED") {
+        match db.latest_approval(contract.id).map_err(CmdError::Failed)? {
+            Some(approval) => {
+                let path = p::str(v, "path").map(PathBuf::from).filter(|p| !p.as_os_str().is_empty());
+                let path = path.or_else(|| s.path.clone()).filter(|p| !p.as_os_str().is_empty());
+                let path = path.or_else(|| {
+                    if approval.file_path.is_empty() { None } else { Some(PathBuf::from(&approval.file_path)) }
+                });
+                file_matches(path.as_ref(), &approval.sha256)
+            }
+            None => None,
+        }
+    } else {
+        None
+    };
+    let draft_exists = !s.doc.plain_text(StoryRef::Body).trim().is_empty();
+    let updated = db.transition(contract.id, to, draft_exists, hash_valid, &now_iso()).map_err(CmdError::Failed)?;
+    Ok(contract_json(&updated))
+}
+
+/// `matn.officeStatus`: a contract with its parties, approvals and audit trail,
+/// or every contract in the sidecar.
+fn office_status(s: &Session, v: &Value) -> CmdResult {
+    let db = office::Office::open_existing(&office_path(s, v)).map_err(CmdError::Failed)?;
+    let key_param = match v.get("contractId") {
+        Some(Value::String(x)) => Some(x.clone()),
+        Some(Value::Number(n)) => Some(n.to_string()),
+        _ => None,
+    };
+    match key_param {
+        Some(key) => {
+            let contract = db.find_contract(&key).map_err(CmdError::Failed)?.ok_or_else(|| CmdError::Failed(format!("matn.officeStatus: unknown contract {key:?}")))?;
+            let parties: Vec<Value> = db
+                .parties(contract.id).map_err(CmdError::Failed)?
+                .into_iter()
+                .map(|p| json!({"name": p.name, "role": p.role}))
+                .collect();
+            let approvals: Vec<Value> = db
+                .approvals(contract.id).map_err(CmdError::Failed)?
+                .into_iter()
+                .map(|a| json!({"number": a.number, "revision": a.revision, "sha256": a.sha256, "filePath": a.file_path, "signer": a.signer, "approvedAt": a.approved_at}))
+                .collect();
+            let audit: Vec<Value> = db
+                .audit_trail(contract.id, 50).map_err(CmdError::Failed)?
+                .into_iter()
+                .map(|a| json!({"event": a.event, "detail": a.detail, "at": a.at}))
+                .collect();
+            Ok(json!({"contract": contract_json(&contract), "parties": parties, "approvals": approvals, "audit": audit}))
+        }
+        _ => {
+            let contracts: Vec<Value> = db.contracts().map_err(CmdError::Failed)?.iter().map(contract_json).collect();
+            Ok(json!({"contracts": contracts, "count": contracts.len()}))
+        }
     }
-    let computed = attestation_digest(&s.doc)?;
-    Ok(json!({"valid": computed == stored, "stored": stored, "computed": computed}))
 }
 
 /// The current UTC time as `YYYY-MM-DDTHH:MM:SSZ`.
@@ -429,6 +1076,9 @@ fn sha256(data: &[u8]) -> [u8; 32] {
 
 #[cfg(test)]
 mod tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU32, Ordering};
+
     use serde_json::{Value, json};
     use wordcraft_doc::{Document, StoryRef};
 
@@ -437,8 +1087,18 @@ mod tests {
 
     const AMOUNT_WORDS: &str = "خمسة آلاف وثمانمائة وثمانية وثمانون دينار جزائري وأربعة وستون سنتيم (5,888.64 دج)";
     const DATE_WORDS: &str = "الرابع مارس عام ألفان وستة وعشرون (2026-03-04)";
+    const YEAR_WORDS: &str = "ألفان وستة وعشرون (2026)";
     const TEST_NAME: &str = "أحمد بن يوسف";
     const TEST_SIGNER: &str = "الأستاذ محمد";
+
+    fn tmp_dir(tag: &str) -> PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("matn-v3-test-{}-{tag}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir
+    }
 
     fn run(s: &mut Session, id: &str, v: Value) -> Value {
         s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"))
@@ -473,6 +1133,18 @@ mod tests {
         s
     }
 
+    /// Approve a filled form into `dir`, returning the approval result.
+    fn approve_form(s: &mut Session, dir: &Path) -> Value {
+        run(s, "matn.approve", json!({
+            "signer": TEST_SIGNER,
+            "office": dir.join("office.sqlite3"),
+            "path": dir.join("contract.docx"),
+            "type": "acte",
+            "value": "5888.64",
+            "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
+        }))
+    }
+
     #[test]
     fn sha256_vectors() {
         assert_eq!(sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -493,13 +1165,10 @@ mod tests {
 
     #[test]
     fn matn_save_is_deterministic() {
-        // `matn.verify` recomputes the approval hash over a re-save, so the `.docx`
-        // writer must produce identical bytes for an unchanged document.
         let mut s = filled_form();
         let first = save_docx(&s.doc).unwrap();
         let second = save_docx(&s.doc).unwrap();
         assert_eq!(first, second);
-        assert_eq!(sha256_hex(&first), sha256_hex(&second));
         run(&mut s, "text.insert", json!({"text": " "}));
         let third = save_docx(&s.doc).unwrap();
         assert_ne!(sha256_hex(&first), sha256_hex(&third));
@@ -507,61 +1176,106 @@ mod tests {
 
     #[test]
     fn matn_end_to_end() {
+        let dir = tmp_dir("e2e");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("contract.docx");
+        let r2_path = dir.join("contract-R2.docx");
         let mut s = session_with_form();
         let r = run(&mut s, "matn.setAmount", json!({"tag": "amount", "value": "5888.64"}));
+        assert_eq!(r["source"], "5888.64");
+        assert_eq!(r["instr"], "=5888.64 \\* MatnAmount");
         assert_eq!(r["display"], AMOUNT_WORDS);
-        assert_eq!(r["stored"], "5888.64");
         assert_eq!(r["filled"], 1);
         run(&mut s, "matn.fill", json!({"tag": "name", "value": TEST_NAME}));
         let r = run(&mut s, "matn.setAmount", json!({"tag": "date", "value": "2026-03-04", "kind": "date"}));
+        assert_eq!(r["source"], "20260304");
         assert_eq!(r["display"], DATE_WORDS);
-        assert_eq!(r["stored"], "2026-03-04");
 
+        // One source of truth: no matn.vars duplicate is ever written.
+        assert!(s.doc.custom_prop("matn.vars").is_none());
         let st = run(&mut s, "matn.status", json!({}));
         assert_eq!(st["state"], "drafted");
-        assert_eq!(st["variables"]["amount"], "5888.64");
-        assert_eq!(st["variables"]["date"], "2026-03-04");
-        assert_eq!(st["variables"]["name"], TEST_NAME);
+        assert_eq!(st["variables"]["amount"]["kind"], "tafqit");
+        assert_eq!(st["variables"]["amount"]["source"], "5888.64");
+        assert_eq!(st["variables"]["amount"]["display"], AMOUNT_WORDS);
+        assert_eq!(st["variables"]["date"]["source"], "20260304");
+        assert_eq!(st["variables"]["name"], json!({"kind": "text", "value": TEST_NAME}));
         assert!(st["unfilled"].as_array().is_some_and(|a| a.is_empty()));
         let body = body_text(&s);
         assert!(body.contains(AMOUNT_WORDS), "body: {body}");
         assert!(body.contains(TEST_NAME), "body: {body}");
         assert!(body.contains(DATE_WORDS), "body: {body}");
 
-        let ap = run(&mut s, "matn.approve", json!({"signer": TEST_SIGNER}));
+        let ap = approve_form(&mut s, &dir);
         assert_eq!(ap["state"], "approved");
         assert_eq!(ap["revision"], 1);
         assert_eq!(ap["signer"], TEST_SIGNER);
         assert_eq!(ap["sha256"].as_str().unwrap().len(), 64);
+        assert!(ap["approvalId"].as_str().unwrap().starts_with("ATT-"), "approvalId: {ap}");
+        assert!(!ap["contractId"].as_str().unwrap().is_empty());
+        // The fingerprint is external: the document never carries its own hash.
+        assert!(s.doc.custom_prop("matn.sha256").is_none());
         assert_eq!(s.doc.settings.protection.as_deref(), Some("readOnly"));
+        let r1_bytes = std::fs::read(&docx).expect("approved file written");
+        assert_eq!(sha256_hex(&r1_bytes), ap["sha256"].as_str().unwrap(), "hash is over the final file bytes");
 
-        // Frozen: typing and Matn fills are both refused, the document is unchanged.
+        // Frozen centrally in Session: edits, fills, undo/redo and unprotect refuse.
         let frozen = body_text(&s);
         assert!(s.run("text.insert", &json!({"text": "X"})).is_err());
         assert!(s.run("matn.fill", &json!({"tag": "name", "value": "Y"})).is_err());
+        assert!(s.run("matn.setAmount", &json!({"tag": "amount", "value": "1"})).is_err());
+        assert!(s.run("edit.undo", &json!({})).is_err());
+        assert!(s.run("edit.redo", &json!({})).is_err());
+        assert!(s.run("review.restrict", &json!({"stop": true})).is_err());
         assert_eq!(body_text(&s), frozen);
 
-        let v = run(&mut s, "matn.verify", json!({}));
+        let v = run(&mut s, "matn.verify", json!({"office": office}));
         assert_eq!(v["valid"], true);
         assert_eq!(v["stored"], ap["sha256"]);
 
-        let nv = run(&mut s, "matn.newVersion", json!({}));
+        // Saving the approved document writes the same bytes (no restamp).
+        run(&mut s, "file.save", json!({}));
+        assert_eq!(std::fs::read(&docx).unwrap(), r1_bytes);
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], true);
+
+        // New version: a new working copy; the approved original is untouched.
+        let nv = run(&mut s, "matn.newVersion", json!({"office": office, "path": r2_path}));
         assert_eq!(nv["state"], "drafted");
         assert_eq!(nv["revision"], 2);
         assert!(s.doc.settings.protection.is_none());
+        assert_eq!(std::fs::read(&docx).unwrap(), r1_bytes, "R1 file must not change");
+        assert!(r2_path.is_file(), "R2 working copy written");
         run(&mut s, "text.insert", json!({"text": "!"}));
-        let st = run(&mut s, "matn.status", json!({}));
+        let st = run(&mut s, "matn.status", json!({"office": office}));
         assert_eq!(st["state"], "drafted");
         assert_eq!(st["revision"], 2);
-        assert!(st["sha256"].is_null());
-        assert_eq!(st["variables"]["amount"], "5888.64");
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], false, "no approval for revision 2 yet");
+        let v1 = run(&mut s, "matn.verify", json!({"office": office, "revision": 1, "path": docx}));
+        assert_eq!(v1["valid"], true, "R1 still verifies from the R2 session: {v1}");
+
+        // Reopened R1: still approved, still verifies, lifecycle gates advance.
+        let doc = crate::io::open_bytes("contract.docx", &r1_bytes).expect("reopen R1");
+        let mut s1 = Session::new(doc);
+        assert_eq!(run(&mut s1, "matn.status", json!({}))["state"], "approved");
+        assert_eq!(run(&mut s1, "matn.verify", json!({"office": office, "path": docx}))["valid"], true);
+        let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "INDEXED"}));
+        assert_eq!(t["state"], "INDEXED");
+        let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "EXPORTED", "path": docx}));
+        assert_eq!(t["state"], "EXPORTED");
+        assert!(s1.run("matn.transition", &json!({"office": office, "contractId": ap["contractId"], "to": "REGISTERED"})).is_err());
+        let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "REGISTERED", "registrationRef": "REG-2026-1"}));
+        assert_eq!(t["state"], "REGISTERED");
+        assert!(s1.run("matn.transition", &json!({"office": office, "contractId": ap["contractId"], "to": "ARCHIVED"})).is_err(), "skipping states is invalid");
     }
 
     #[test]
     fn matn_approve_refuses_unfilled() {
+        let dir = tmp_dir("unfilled");
         let mut s = session_with_form();
         run(&mut s, "matn.fill", json!({"tag": "name", "value": TEST_NAME}));
-        let err = s.run("matn.approve", &json!({})).unwrap_err();
+        let err = s
+            .run("matn.approve", &json!({"office": dir.join("office.sqlite3"), "path": dir.join("c.docx")}))
+            .unwrap_err();
         assert!(err.to_string().contains("unfilled variables: amount, date"), "err: {err}");
         assert!(s.doc.settings.protection.is_none());
         let st = run(&mut s, "matn.status", json!({}));
@@ -571,12 +1285,23 @@ mod tests {
 
     #[test]
     fn matn_verify_detects_tampering() {
+        let dir = tmp_dir("tamper");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("contract.docx");
         let mut s = filled_form();
-        run(&mut s, "matn.approve", json!({"signer": TEST_SIGNER}));
-        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
-        // Change the recorded variables behind the attestation's back.
-        s.doc.set_custom_prop(VARS_PROP, "{}");
-        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], false);
+        let ap = approve_form(&mut s, &dir);
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], true);
+        // Tamper with the approved file bytes behind the attestation's back.
+        let tampered = dir.join("tampered.docx");
+        let mut bytes = std::fs::read(&docx).unwrap();
+        let mid = bytes.len() / 2;
+        bytes[mid] ^= 0xFF;
+        std::fs::write(&tampered, &bytes).unwrap();
+        let mut s2 = Session::new(s.doc.clone());
+        let v = run(&mut s2, "matn.verify", json!({"office": office, "path": tampered}));
+        assert_eq!(v["valid"], false);
+        assert_eq!(v["stored"], ap["sha256"]);
+        assert_eq!(run(&mut s2, "matn.verify", json!({"office": office, "path": docx}))["valid"], true);
     }
 
     #[test]
@@ -592,6 +1317,9 @@ mod tests {
         assert_eq!(r["filled"], 2);
         assert_eq!(body_text(&s).matches("filled-value").count(), 2);
         assert!(no_placeholder_showing(&s));
+        // Status reads both occurrences' shared value from the document itself.
+        let st = run(&mut s, "matn.status", json!({}));
+        assert_eq!(st["variables"]["x"]["value"], "filled-value");
     }
 
     fn no_placeholder_showing(s: &Session) -> bool {
@@ -602,23 +1330,186 @@ mod tests {
     fn matn_set_amount_kinds_and_errors() {
         let mut s = session_with_form();
         let r = run(&mut s, "matn.setAmount", json!({"tag": "amount", "value": 1500, "kind": "count"}));
-        assert_eq!(r["stored"], "1500");
+        assert_eq!(r["source"], "1500");
+        assert_eq!(r["instr"], "=1500 \\* MatnCount");
         assert!(r["display"].as_str().unwrap().contains("(1,500)"));
         let r = run(&mut s, "matn.setAmount", json!({"tag": "amount", "value": "132.46", "kind": "area"}));
-        assert_eq!(r["stored"], "132.46");
+        assert_eq!(r["source"], "132.46");
+        assert_eq!(r["instr"], "=132.46 \\* MatnArea");
+        let r = run(&mut s, "matn.setAmount", json!({"tag": "amount", "value": "2026", "kind": "year"}));
+        assert_eq!(r["source"], "2026");
+        assert_eq!(r["display"], YEAR_WORDS);
         assert!(s.run("matn.setAmount", &json!({"tag": "amount", "value": "abc"})).is_err());
         assert!(s.run("matn.setAmount", &json!({"tag": "amount", "value": "1.5", "kind": "count"})).is_err());
         assert!(s.run("matn.setAmount", &json!({"tag": "missing", "value": "1"})).is_err());
+        assert!(s.run("matn.setAmount", &json!({"tag": "amount", "value": "1", "withNumbers": false})).is_err());
+        assert!(s.run("matn.setAmount", &json!({"tag": "amount", "value": "1", "currency": "دولار"})).is_err());
         assert!(s.run("matn.fill", &json!({"tag": "missing", "value": "v"})).is_err());
         assert!(s.run("matn.newVersion", &json!({})).is_err());
     }
 
+    /// Locate a field object by a needle in its instruction: (paragraph path,
+    /// byte offset of its object character).
+    fn find_field(s: &Session, needle: &str) -> (wordcraft_doc::Path, usize) {
+        for path in s.doc.para_paths(StoryRef::Body) {
+            let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
+            let mut k = 0usize;
+            let mut byte = 0usize;
+            for c in p.text.chars() {
+                if c == OBJ {
+                    if let Some(InlineObject::Field { instr, .. }) = p.objects.get(k)
+                        && instr.contains(needle)
+                    {
+                        return (path, byte);
+                    }
+                    k += 1;
+                }
+                byte += c.len_utf8();
+            }
+        }
+        panic!("field {needle:?} not found");
+    }
+
+    fn field_at(s: &Session, path: &wordcraft_doc::Path, off: usize) -> (String, String) {
+        match s.doc.para(StoryRef::Body, path).and_then(|p| p.object_at(off)) {
+            Some(InlineObject::Field { instr, result, .. }) => (instr.clone(), result.clone()),
+            other => panic!("expected a field at {path:?}:{off}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn matn_tafqit_field_source_edit_and_update() {
+        let mut s = filled_form();
+        let (path, off) = find_field(&s, "MatnAmount");
+        assert_eq!(field_at(&s, &path, off), ("=5888.64 \\* MatnAmount".to_string(), AMOUNT_WORDS.to_string()));
+        // Edit the source inside the instruction (what a field-code edit does):
+        // the cached result is stale until the fields are updated.
+        {
+            let para = s.doc.para_mut(StoryRef::Body, &path).expect("paragraph");
+            match para.object_at_mut(off) {
+                Some(InlineObject::Field { instr, .. }) => *instr = "=100 \\* MatnAmount".to_string(),
+                other => panic!("expected a field, got {other:?}"),
+            }
+        }
+        assert_eq!(field_at(&s, &path, off).1, AMOUNT_WORDS);
+        run(&mut s, "references.updateFields", json!({"all": true}));
+        let (instr, result) = field_at(&s, &path, off);
+        assert_eq!(instr, "=100 \\* MatnAmount");
+        assert!(result.contains("(100 دج)"), "recomputed result: {result}");
+        assert_ne!(result, AMOUNT_WORDS);
+        assert!(body_text(&s).contains(&result));
+
+        // The field (instruction = source of truth) survives save/reopen.
+        let bytes = save_docx(&s.doc).expect("save");
+        let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen");
+        let mut s2 = Session::new(doc);
+        let (path2, off2) = find_field(&s2, "MatnAmount");
+        assert_eq!(field_at(&s2, &path2, off2), (instr.clone(), result.clone()));
+        run(&mut s2, "references.updateFields", json!({"all": true}));
+        assert_eq!(field_at(&s2, &path2, off2).1, result);
+        let st = run(&mut s2, "matn.status", json!({}));
+        assert_eq!(st["variables"]["amount"]["source"], "100");
+    }
+
+    #[test]
+    fn matn_status_reads_manual_edit() {
+        let mut s = filled_form();
+        // A manual edit inside the name control, bypassing matn.fill entirely.
+        let range = s
+            .doc
+            .control_ranges(StoryRef::Body)
+            .into_iter()
+            .find(|r| r.control.tag == "name")
+            .expect("name control");
+        let a = range.content_start();
+        s.doc.delete_range(&a, &range.end).expect("clear");
+        s.doc.insert_text(&a, "يدويًا بعد التحرير", &CharProps::default()).expect("type");
+        // Save, reopen, read: status follows the document, not a stored copy.
+        let bytes = save_docx(&s.doc).expect("save");
+        let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen");
+        let mut s2 = Session::new(doc);
+        let st = run(&mut s2, "matn.status", json!({}));
+        assert_eq!(st["variables"]["name"]["value"], "يدويًا بعد التحرير");
+        assert_eq!(st["variables"]["amount"]["source"], "5888.64");
+        assert!(s2.doc.custom_prop("matn.vars").is_none());
+    }
+
+    #[test]
+    fn matn_approval_freeze_bypasses() {
+        let dir = tmp_dir("freeze");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        // Every entry point into a mutation is refused by the one Session invariant.
+        for (id, params) in [
+            ("text.insert", json!({"text": "X"})),
+            ("matn.fill", json!({"tag": "name", "value": "Y"})),
+            ("matn.setAmount", json!({"tag": "amount", "value": "2"})),
+            ("edit.undo", json!({})),
+            ("edit.redo", json!({})),
+            ("review.restrict", json!({"stop": true})),
+            ("developer.properties", json!({"lockEdit": false})),
+            ("file.properties", json!({"title": "x"})),
+        ] {
+            let err = s.run(id, &params).unwrap_err();
+            assert!(err.to_string().contains("approved (frozen)") || id == "edit.redo", "{id} must refuse while approved, got: {err}");
+        }
+        // Reads still work.
+        assert_eq!(run(&mut s, "matn.status", json!({"office": office}))["state"], "approved");
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], true);
+    }
+
+    #[test]
+    fn matn_lifecycle_indexing_gate() {
+        let dir = tmp_dir("lifecycle");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("contract.docx");
+        let mut s = filled_form();
+        // Approve WITHOUT value/parties: the contract is APPROVED but not indexable.
+        let ap = run(&mut s, "matn.approve", json!({
+            "signer": TEST_SIGNER, "office": office, "path": docx, "type": "acte",
+        }));
+        let contract = ap["contractId"].as_str().unwrap().to_string();
+        let err = s.run("matn.transition", &json!({"office": office, "contractId": contract, "to": "INDEXED"})).unwrap_err();
+        assert!(err.to_string().contains("القيمة المصرحة"), "value gate: {err}");
+        assert!(err.to_string().contains("الطرف الأول"), "party gate: {err}");
+        // Supplying the authorized value and a party through the transition opens the gate.
+        let t = run(&mut s, "matn.transition", json!({
+            "office": office, "contractId": contract, "to": "INDEXED",
+            "value": "5888.64", "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
+        }));
+        assert_eq!(t["state"], "INDEXED");
+        // Export needs the fingerprint to verify against the file on disk.
+        let t = run(&mut s, "matn.transition", json!({"office": office, "contractId": contract, "to": "EXPORTED", "path": docx}));
+        assert_eq!(t["state"], "EXPORTED");
+        // A standalone deposited contract with no draft cannot move to DRAFTED, and
+        // skipping states is invalid.
+        let c = run(&mut s, "matn.contract", json!({"office": office, "type": "acte"}));
+        let bare = c["contractId"].as_str().unwrap().to_string();
+        assert!(s.run("matn.transition", &json!({"office": office, "contractId": bare, "to": "INDEXED"})).is_err());
+        let st = run(&mut s, "matn.officeStatus", json!({"office": office, "contractId": contract}));
+        assert_eq!(st["contract"]["state"], "EXPORTED");
+        assert_eq!(st["approvals"][0]["number"], ap["approvalId"]);
+        assert_eq!(st["approvals"][0]["sha256"], ap["sha256"]);
+        assert_eq!(st["parties"][0]["name"], TEST_NAME);
+    }
+
+    fn acte_manifest_path() -> String {
+        format!("{}/../../assets/templates/matn/acte.manifest.json", env!("CARGO_MANIFEST_DIR"))
+    }
+
     /// The pilot-converted official template (`assets/templates/matn/acte.docx`,
     /// manifest beside it): the converted control set must match the manifest
-    /// variables exactly, and the full office flow must run on the real template.
+    /// variables exactly, the manifest gate must refuse a partial fill, and the
+    /// full office flow must run on the real template — tafqit as a field,
+    /// external fingerprint, R1/R2, lifecycle.
     #[test]
     fn pilot_acte_template_acceptance() {
         let bytes = include_bytes!("../../../../assets/templates/matn/acte.docx");
+        let dir = tmp_dir("acte");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("acte-approved.docx");
+        let r2_path = dir.join("acte-R2.docx");
         let doc = crate::io::open_bytes("acte.docx", bytes).expect("converted acte opens");
         let mut s = Session::new(doc);
         let expected = [
@@ -637,10 +1528,18 @@ mod tests {
         let mut unfilled: Vec<&str> = status["unfilled"].as_array().expect("unfilled list").iter().filter_map(Value::as_str).collect();
         unfilled.sort_unstable();
         assert_eq!(unfilled, expected, "converted controls must match the manifest variables");
+
+        // The manifest gate refuses approval with only one variable filled.
+        run(&mut s, "matn.fill", json!({"tag": "office_name", "value": "الأستاذ محمد بن يوسف"}));
+        let err = s
+            .run("matn.approve", &json!({"office": office, "path": docx, "manifestPath": acte_manifest_path()}))
+            .unwrap_err();
+        assert!(err.to_string().contains("type_acte"), "manifest gate lists the unfilled: {err}");
+        assert!(err.to_string().contains("anne2lettre_acte"), "manifest gate lists the tafqit var: {err}");
+
         let fill = |s: &mut Session, tag: &str, value: &str| {
             run(s, "matn.fill", json!({"tag": tag, "value": value}));
         };
-        fill(&mut s, "office_name", "الأستاذ محمد بن يوسف");
         fill(&mut s, "office_addr", "حي الاستقلال، الجزائر العاصمة");
         fill(&mut s, "type_acte", "عقد بيع عقار");
         fill(&mut s, "num_acte", "2026/0123");
@@ -649,44 +1548,51 @@ mod tests {
         fill(&mut s, "tasjil_acte", "مسجل بالأستاذ محمد بن يوسف تحت رقم 2026/045");
         fill(&mut s, "titre", "البند الأول: التعريف بالأطراف");
         fill(&mut s, "clause", "حضر أمامنا الطرفان المذكوران أعلاه، وصرحا بقبول مضمون هذا العقد.");
-        let amount = run(&mut s, "matn.setAmount", json!({"tag": "anne2lettre_acte", "value": "2026-03-04", "kind": "year"}));
-        assert_eq!(amount["display"].as_str(), Some("ألفان وستة وعشرون (2026)"));
-        assert_eq!(amount["stored"].as_str(), Some("2026"));
+        let year = run(&mut s, "matn.setAmount", json!({"tag": "anne2lettre_acte", "value": "2026-03-04", "kind": "year"}));
+        assert_eq!(year["display"].as_str(), Some(YEAR_WORDS));
+        assert_eq!(year["source"].as_str(), Some("2026"));
+        assert_eq!(year["instr"].as_str(), Some("=2026 \\* MatnYear"));
         let status = run(&mut s, "matn.status", json!({}));
         assert_eq!(status["unfilled"].as_array().expect("unfilled list").len(), 0);
-        run(&mut s, "matn.approve", json!({"signer": "الأستاذ محمد بن يوسف"}));
-        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
+        assert_eq!(status["variables"]["anne2lettre_acte"]["kind"], "tafqit");
+
+        let ap = run(&mut s, "matn.approve", json!({
+            "signer": "الأستاذ محمد بن يوسف",
+            "office": office,
+            "path": docx,
+            "manifestPath": acte_manifest_path(),
+            "value": "1200000.00",
+            "parties": [{"name": "أحمد بن يوسف", "role": "طرف أول"}, {"name": "فاطمة بن عمر", "role": "طرف ثانٍ"}],
+        }));
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], true);
         let text = body_text(&s);
         assert!(text.contains("الأستاذ محمد بن يوسف"), "office name in body: {text}");
-        assert!(text.contains("ألفان وستة وعشرون (2026)"), "year tafqit in body: {text}");
+        assert!(text.contains(YEAR_WORDS), "year tafqit field result in body: {text}");
         assert!(text.contains("الرابع مارس (2026/03/04)"), "day-month words in body: {text}");
         assert!(text.contains("البند الأول: التعريف بالأطراف"), "clause title in body: {text}");
-        run(&mut s, "matn.newVersion", json!({}));
-        fill(&mut s, "num_acte", "2026/0124");
-        run(&mut s, "matn.approve", json!({"signer": "الأستاذ محمد بن يوسف"}));
-        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
-        // The attestation must also survive a stamped save (`file.save` restamps
-        // the core properties on every write) and a reopen.
-        s.stamp_save();
-        let bytes = save_docx(&s.doc).expect("save stamped acte");
-        let doc = crate::io::open_bytes("acte.docx", &bytes).expect("reopen stamped acte");
-        let mut s = Session::new(doc);
-        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
-    }
+        let r1_bytes = std::fs::read(&docx).unwrap();
+        assert_eq!(sha256_hex(&r1_bytes), ap["sha256"].as_str().unwrap());
 
-    /// `file.save` stamps core properties/zoom on every write (like Word); the
-    /// approval digest normalizes those stamps away, so verification agrees
-    /// after a stamped save and a reopen — and tampering is still caught there.
-    #[test]
-    fn matn_verify_survives_save_stamps() {
-        let mut s = filled_form();
-        run(&mut s, "matn.approve", json!({"signer": TEST_SIGNER}));
-        s.stamp_save();
-        let bytes = save_docx(&s.doc).expect("save stamped form");
-        let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen stamped form");
-        let mut s = Session::new(doc);
-        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
-        s.doc.set_custom_prop(VARS_PROP, "{}");
-        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], false);
+        // R2 is a new file; R1 on disk and in SQLite does not move.
+        run(&mut s, "matn.newVersion", json!({"office": office, "path": r2_path}));
+        fill(&mut s, "num_acte", "2026/0124");
+        let ap2 = run(&mut s, "matn.approve", json!({
+            "signer": "الأستاذ محمد بن يوسف",
+            "office": office,
+            "path": r2_path,
+            "manifestPath": acte_manifest_path(),
+            "contractId": ap["contractId"],
+        }));
+        assert!(ap2["approvalId"].as_str().unwrap().ends_with("-R2"), "R2 attestation number: {ap2}");
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], true);
+        assert_eq!(std::fs::read(&docx).unwrap(), r1_bytes, "R1 bytes untouched by R2");
+
+        // Reopen R1 and verify from its actual bytes; the record is still there.
+        let doc = crate::io::open_bytes("acte.docx", &r1_bytes).expect("reopen R1 acte");
+        let mut s1 = Session::new(doc);
+        assert_eq!(run(&mut s1, "matn.status", json!({"office": office}))["state"], "approved");
+        assert_eq!(run(&mut s1, "matn.verify", json!({"office": office, "path": docx}))["valid"], true);
+        let (path, off) = find_field(&s1, "MatnYear");
+        assert_eq!(field_at(&s1, &path, off), ("=2026 \\* MatnYear".to_string(), YEAR_WORDS.to_string()));
     }
 }
