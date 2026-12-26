@@ -116,13 +116,13 @@ Tests removed because they asserted on deleted packaging metadata (not on produc
   (`.github/workflows/ci.yml`, `windows-latest`, fmt + `cargo check -p wordcraft
   -p wordcraft-cli`) — its result is reported in the phase summary, not claimed here.
 - No workflow publishes `.dmg`/`.app`/AppImage/`.deb`/`.rpm`/Flatpak/web artifacts:
-  the only remaining workflows are `ci.yml` and `packaging-lint.yml`, both
+  the remaining workflows are `ci.yml` and `packaging-lint.yml`, both
   `windows-latest`, both publish nothing, neither references `APPLE_*`,
   `LINUX_SIGNING_KEY`, or notarization.
-- `Cargo.lock` is deliberately **not** hand-pruned: it still contains the removed
-  `wordcraft-web` member. The first plain `cargo check -p wordcraft` on a Windows
-  dev machine regenerates it (pruning web-only deps); CI therefore does not pass
-  `--locked` yet, and restoring `--locked` is a one-line follow-up.
+- `Cargo.lock` was regenerated in CI after phase 1 (the removed browser-app
+  member and its exclusive deps are gone), and `ci.yml` again passes `--locked`.
+  (Update, 2026-12-26: a temporary `gen-lock.yml` workflow generated and pushed
+  the lock, then was deleted.)
 
 
 ## Correction note (2026-12-26): keep the tree, add upstream sync
