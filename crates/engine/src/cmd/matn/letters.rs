@@ -172,11 +172,7 @@ fn under_1000(n: i64, genitive: bool) -> String {
     let hundreds = (n / 100) * 100;
     if hundreds != 0 {
         // Genitive dual: مائتين instead of مائتان.
-        parts.push(if hundreds == 200 && genitive {
-            "مائتين".to_string()
-        } else {
-            hundreds_word(hundreds).to_string()
-        });
+        parts.push(if hundreds == 200 && genitive { "مائتين".to_string() } else { hundreds_word(hundreds).to_string() });
     }
     let rest = n % 100;
     if rest != 0 {
@@ -188,18 +184,10 @@ fn under_1000(n: i64, genitive: bool) -> String {
             let mut words: Vec<String> = Vec::new();
             if unit != 0 {
                 // Genitive dual: اثنين instead of اثنان.
-                words.push(if unit == 2 && genitive {
-                    "اثنين".to_string()
-                } else {
-                    ones_word(unit).to_string()
-                });
+                words.push(if unit == 2 && genitive { "اثنين".to_string() } else { ones_word(unit).to_string() });
             }
             if tens != 0 {
-                words.push(if genitive {
-                    dual_stem(tens_word(tens)) + "ين"
-                } else {
-                    tens_word(tens).to_string()
-                });
+                words.push(if genitive { dual_stem(tens_word(tens)) + "ين" } else { tens_word(tens).to_string() });
             }
             parts.push(words.join(" و"));
         }
@@ -261,11 +249,7 @@ pub fn number_to_words(n: i64, case: Case, with_numbers: bool) -> Result<String,
         return Err("العدد يتجاوز الحد المدعوم للتفقيط".to_string());
     }
     let genitive = case.is_gen();
-    let mut text = if n < 0 {
-        format!("سالب {}", words_u64(n.unsigned_abs(), genitive))
-    } else {
-        words_u64(n as u64, genitive)
-    };
+    let mut text = if n < 0 { format!("سالب {}", words_u64(n.unsigned_abs(), genitive)) } else { words_u64(n as u64, genitive) };
     if with_numbers {
         text += &format!(" ({})", fmt_int_commas(n));
     }
@@ -311,11 +295,7 @@ fn parse_decimal_parts(raw: &str) -> Result<(bool, String, String), String> {
     let has_comma = body.contains(',');
     let has_dot = body.contains('.');
     if has_comma && has_dot {
-        let dec = if body.rfind(',').unwrap_or(0) > body.rfind('.').unwrap_or(0) {
-            ','
-        } else {
-            '.'
-        };
+        let dec = if body.rfind(',').unwrap_or(0) > body.rfind('.').unwrap_or(0) { ',' } else { '.' };
         let group = if dec == ',' { '.' } else { ',' };
         let pos = body.rfind(dec).unwrap_or(0);
         let (integer, fraction) = (&body[..pos], &body[pos + 1..]);
@@ -335,20 +315,14 @@ fn parse_decimal_parts(raw: &str) -> Result<(bool, String, String), String> {
         if parts.len() == 2 && all_digits(parts[0]) && all_digits(parts[1]) && parts[1].len() <= 2 {
             return Ok((negative, parts[0].to_string(), parts[1].to_string()));
         }
-        if all_digits(parts[0])
-            && parts[0].len() <= 3
-            && parts[1..].iter().all(|g| g.len() == 3 && all_digits(g))
-        {
+        if all_digits(parts[0]) && parts[0].len() <= 3 && parts[1..].iter().all(|g| g.len() == 3 && all_digits(g)) {
             return Ok((negative, parts.concat(), String::new()));
         }
         return Err(BAD_SEPARATORS.to_string());
     }
     if body.matches('.').count() > 1 {
         let parts: Vec<&str> = body.split('.').collect();
-        if !(all_digits(parts[0])
-            && parts[0].len() <= 3
-            && parts[1..].iter().all(|g| g.len() == 3 && all_digits(g)))
-        {
+        if !(all_digits(parts[0]) && parts[0].len() <= 3 && parts[1..].iter().all(|g| g.len() == 3 && all_digits(g))) {
             return Err(BAD_SEPARATORS.to_string());
         }
         return Ok((negative, parts.concat(), String::new()));
@@ -412,23 +386,12 @@ fn fmt_amount(cents: i64) -> String {
 
 /// `1` → `دينار جزائري واحد`, `2` → `ديناران جزائريان`, `3` → `ثلاثة دنانير جزائرية`,
 /// `11` → `أحد عشر دينار جزائري` — the reference `_currency_part`.
-fn currency_part(
-    n: i64,
-    singular: &str,
-    dual: &str,
-    plural: &str,
-    case: Case,
-    dual_genitive: Option<&str>,
-) -> String {
+fn currency_part(n: i64, singular: &str, dual: &str, plural: &str, case: Case, dual_genitive: Option<&str>) -> String {
     if n == 1 {
         return format!("{singular} واحد");
     }
     if n == 2 {
-        return if case.is_gen() {
-            dual_genitive.unwrap_or(dual).to_string()
-        } else {
-            dual.to_string()
-        };
+        return if case.is_gen() { dual_genitive.unwrap_or(dual).to_string() } else { dual.to_string() };
     }
     let noun = if (3..=10).contains(&n) { plural } else { singular };
     format!("{} {}", words_u64(n as u64, case.is_gen()), noun)
@@ -440,14 +403,7 @@ pub fn amount_words_cents(cents: i64, currency: &str, case: Case, with_numbers: 
     let dinars = cents / 100;
     let rem = cents.rem_euclid(100);
     let main = if currency == DEFAULT_CURRENCY {
-        currency_part(
-            dinars,
-            "دينار جزائري",
-            "ديناران جزائريان",
-            "دنانير جزائرية",
-            case,
-            Some("دينارين جزائريين"),
-        )
+        currency_part(dinars, "دينار جزائري", "ديناران جزائريان", "دنانير جزائرية", case, Some("دينارين جزائريين"))
     } else {
         // Unknown currencies keep the historical customization API: number words + the
         // currency name, no inferred grammatical forms.
@@ -469,12 +425,7 @@ pub fn amount_words_cents(cents: i64, currency: &str, case: Case, with_numbers: 
 }
 
 /// An amount to words: the reference `amount_to_words`.
-pub fn amount_to_words(
-    value: &str,
-    currency: &str,
-    case: Case,
-    with_numbers: bool,
-) -> Result<String, String> {
+pub fn amount_to_words(value: &str, currency: &str, case: Case, with_numbers: bool) -> Result<String, String> {
     Ok(amount_words_cents(parse_amount_cents(value)?, currency, case, with_numbers))
 }
 
@@ -485,24 +436,10 @@ pub fn area_words_cents(cents: i64, case: Case, with_numbers: bool) -> String {
     let decimetres = cents.rem_euclid(100);
     let mut parts: Vec<String> = Vec::new();
     if metres != 0 || decimetres == 0 {
-        parts.push(currency_part(
-            metres,
-            "متر مربع",
-            "متران مربعان",
-            "أمتار مربعة",
-            case,
-            Some("مترين مربعين"),
-        ));
+        parts.push(currency_part(metres, "متر مربع", "متران مربعان", "أمتار مربعة", case, Some("مترين مربعين")));
     }
     if decimetres != 0 {
-        parts.push(currency_part(
-            decimetres,
-            "ديسيمتر مربع",
-            "ديسيمتران مربعان",
-            "ديسيمترات مربعة",
-            case,
-            Some("ديسيمترين مربعين"),
-        ));
+        parts.push(currency_part(decimetres, "ديسيمتر مربع", "ديسيمتران مربعان", "ديسيمترات مربعة", case, Some("ديسيمترين مربعين")));
     }
     let mut text = parts.join(" و");
     if with_numbers {
@@ -539,16 +476,9 @@ fn days_in_month(year: i32, month: u32) -> u32 {
 }
 
 fn parse_three(parts: &[&str], order: (usize, usize, usize)) -> Option<Ymd> {
-    let nums: Option<Vec<i64>> = parts
-        .iter()
-        .map(|p| if all_digits(p) { p.parse().ok() } else { None })
-        .collect();
+    let nums: Option<Vec<i64>> = parts.iter().map(|p| if all_digits(p) { p.parse().ok() } else { None }).collect();
     let nums = nums?;
-    let candidate = Ymd {
-        year: nums[order.0] as i32,
-        month: nums[order.1] as u32,
-        day: nums[order.2] as u32,
-    };
+    let candidate = Ymd { year: nums[order.0] as i32, month: nums[order.1] as u32, day: nums[order.2] as u32 };
     let valid = (1..=9999).contains(&candidate.year)
         && (1..=12).contains(&candidate.month)
         && candidate.day >= 1
@@ -565,11 +495,7 @@ pub fn parse_date(raw: &str) -> Result<Ymd, String> {
     let normalized = normalize_digits(raw);
     let compact: String = normalized.chars().filter(|c| !c.is_whitespace()).collect();
     let chars: Vec<char> = compact.chars().collect();
-    let text: String = if chars.len() > 10 && (chars[10] == 'T' || chars[10] == ' ') {
-        chars[..10].iter().collect()
-    } else {
-        compact
-    };
+    let text: String = if chars.len() > 10 && (chars[10] == 'T' || chars[10] == ' ') { chars[..10].iter().collect() } else { compact };
     if text.contains('-') {
         let parts: Vec<&str> = text.split('-').collect();
         if parts.len() == 3 {
@@ -605,12 +531,7 @@ pub fn date_to_words(d: &Ymd, case: Case, with_numbers: bool) -> String {
     if case.is_gen() {
         day = day.replace("العشرون", "العشرين").replace("الثلاثون", "الثلاثين");
     }
-    let mut text = format!(
-        "{} {} عام {}",
-        day,
-        month_word(d.month),
-        words_u64(d.year as u64, case.is_gen())
-    );
+    let mut text = format!("{} {} عام {}", day, month_word(d.month), words_u64(d.year as u64, case.is_gen()));
     if with_numbers {
         text += &format!(" ({})", iso_date(d));
     }
@@ -718,11 +639,7 @@ pub fn format_page_ordinal(number: i64) -> Result<String, String> {
             if unit == 0 {
                 parts.push(fem_ordinal_tens(tens).to_string());
             } else {
-                parts.push(format!(
-                    "{} و{}",
-                    fem_ordinal_unit_compound(unit),
-                    fem_ordinal_tens(tens)
-                ));
+                parts.push(format!("{} و{}", fem_ordinal_unit_compound(unit), fem_ordinal_tens(tens)));
             }
         }
     }
@@ -742,11 +659,7 @@ pub fn format_page_label(current_page: i64, total_pages: i64) -> Result<String, 
     if current_page > total_pages {
         return Err("رقم الصفحة الحالية لا يتجاوز إجمالي الصفحات".to_string());
     }
-    let ordinal = if current_page <= 999 {
-        format_page_ordinal(current_page)?
-    } else {
-        current_page.to_string()
-    };
+    let ordinal = if current_page <= 999 { format_page_ordinal(current_page)? } else { current_page.to_string() };
     let suffix = if current_page == total_pages { "والأخيرة" } else { "../.." };
     Ok(format!("الصفحة {ordinal} {suffix}"))
 }
@@ -773,19 +686,13 @@ mod tests {
 
     #[test]
     fn amount_with_digits() {
-        assert_eq!(
-            amount_to_words("2000000", DEFAULT_CURRENCY, nom(), true).unwrap(),
-            "مليونان دينار جزائري (2,000,000 دج)"
-        );
+        assert_eq!(amount_to_words("2000000", DEFAULT_CURRENCY, nom(), true).unwrap(), "مليونان دينار جزائري (2,000,000 دج)");
         assert_eq!(
             amount_to_words("5888.64", DEFAULT_CURRENCY, nom(), true).unwrap(),
             "خمسة آلاف وثمانمائة وثمانية وثمانون دينار جزائري وأربعة وستون سنتيم (5,888.64 دج)"
         );
         assert_eq!(amount_to_words("1", "يورو", nom(), true).unwrap(), "واحد يورو (1 يورو)");
-        assert_eq!(
-            amount_to_words("2.02", DEFAULT_CURRENCY, Case::Gen, true).unwrap(),
-            "دينارين جزائريين وسنتيمين (2.02 دج)"
-        );
+        assert_eq!(amount_to_words("2.02", DEFAULT_CURRENCY, Case::Gen, true).unwrap(), "دينارين جزائريين وسنتيمين (2.02 دج)");
     }
 
     #[test]
@@ -813,11 +720,7 @@ mod tests {
             ),
         ];
         for (value, expected) in cases {
-            assert_eq!(
-                amount_to_words(value, DEFAULT_CURRENCY, nom(), false).unwrap(),
-                *expected,
-                "value {value}"
-            );
+            assert_eq!(amount_to_words(value, DEFAULT_CURRENCY, nom(), false).unwrap(), *expected, "value {value}");
         }
     }
 
@@ -841,10 +744,7 @@ mod tests {
     #[test]
     fn money_errors() {
         for invalid in ["abc", "-1", "0.001", "1.2345", "1000000000000000", "1,2,3"] {
-            assert!(
-                amount_to_words(invalid, DEFAULT_CURRENCY, nom(), false).is_err(),
-                "value {invalid}"
-            );
+            assert!(amount_to_words(invalid, DEFAULT_CURRENCY, nom(), false).is_err(), "value {invalid}");
             assert!(area_to_words(invalid, nom(), false).is_err(), "area {invalid}");
         }
         assert!(Case::parse("invalid").is_err());
@@ -856,49 +756,28 @@ mod tests {
         assert!(year_to_words(&d, false).starts_with("ألفان"));
         assert_eq!(day_month_to_words(&d), "الرابع مارس");
         assert_eq!(date_to_words(&d, nom(), false), "الرابع مارس عام ألفان وستة وعشرون");
-        assert_eq!(
-            date_to_words(&d, nom(), true),
-            "الرابع مارس عام ألفان وستة وعشرون (2026-03-04)"
-        );
+        assert_eq!(date_to_words(&d, nom(), true), "الرابع مارس عام ألفان وستة وعشرون (2026-03-04)");
         assert_eq!(year_to_words(&d, true), "ألفان وستة وعشرون (2026)");
         assert_eq!(iso_date(&parse_date("04/03/2026").unwrap()), "2026-03-04");
         assert_eq!(iso_date(&parse_date("٢٠٢٦/٠٣/٠٤").unwrap()), "2026-03-04");
-        assert_eq!(
-            date_to_words(&parse_date("1998-12-12").unwrap(), nom(), false),
-            "الثاني عشر ديسمبر عام ألف وتسعمائة وثمانية وتسعون"
-        );
-        assert_eq!(
-            date_to_words(&parse_date("2026-12-22").unwrap(), Case::Gen, false),
-            "الثاني والعشرين ديسمبر عام ألفين وستة وعشرين"
-        );
+        assert_eq!(date_to_words(&parse_date("1998-12-12").unwrap(), nom(), false), "الثاني عشر ديسمبر عام ألف وتسعمائة وثمانية وتسعون");
+        assert_eq!(date_to_words(&parse_date("2026-12-22").unwrap(), Case::Gen, false), "الثاني والعشرين ديسمبر عام ألفين وستة وعشرين");
         assert!(parse_date("2026-13-01").is_err());
         assert!(parse_date("abc").is_err());
         assert!(parse_date("2026-02-30").is_err());
-        assert_eq!(
-            date_to_words(&parse_date("2026-01-30").unwrap(), Case::Gen, false),
-            "الثلاثين جانفي عام ألفين وستة وعشرين"
-        );
+        assert_eq!(date_to_words(&parse_date("2026-01-30").unwrap(), Case::Gen, false), "الثلاثين جانفي عام ألفين وستة وعشرين");
     }
 
     #[test]
     fn area_goldens() {
-        assert_eq!(
-            area_to_words("132.46", Case::Gen, false).unwrap(),
-            "مائة واثنين وثلاثين متر مربع وستة وأربعين ديسيمتر مربع"
-        );
-        assert_eq!(
-            area_to_words("132.46", nom(), false).unwrap(),
-            "مائة واثنان وثلاثون متر مربع وستة وأربعون ديسيمتر مربع"
-        );
+        assert_eq!(area_to_words("132.46", Case::Gen, false).unwrap(), "مائة واثنين وثلاثين متر مربع وستة وأربعين ديسيمتر مربع");
+        assert_eq!(area_to_words("132.46", nom(), false).unwrap(), "مائة واثنان وثلاثون متر مربع وستة وأربعون ديسيمتر مربع");
         assert_eq!(area_to_words("0.01", nom(), false).unwrap(), "ديسيمتر مربع واحد");
         assert_eq!(area_to_words("0.02", Case::Gen, false).unwrap(), "ديسيمترين مربعين");
         assert_eq!(area_to_words("2", Case::Gen, false).unwrap(), "مترين مربعين");
         assert_eq!(area_to_words("3", nom(), false).unwrap(), "ثلاثة أمتار مربعة");
         assert_eq!(area_to_words("٠٫٥٠", nom(), false).unwrap(), "خمسون ديسيمتر مربع");
-        assert_eq!(
-            area_to_words("132.46", nom(), true).unwrap(),
-            "مائة واثنان وثلاثون متر مربع وستة وأربعون ديسيمتر مربع (132.46 م²)"
-        );
+        assert_eq!(area_to_words("132.46", nom(), true).unwrap(), "مائة واثنان وثلاثون متر مربع وستة وأربعون ديسيمتر مربع (132.46 م²)");
         assert_eq!(area_to_words("2", Case::Gen, true).unwrap(), "مترين مربعين (2 م²)");
     }
 

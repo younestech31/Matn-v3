@@ -242,11 +242,7 @@ fn always_allowed(id: &str, params: &Value) -> bool {
     // protection itself (unpassworded, exactly what stopping `review.restrict`
     // allows) and clears the attestation, so it must run while the freeze it
     // lifts is in effect.
-    if id == "review.restrict"
-        || id == "edit.undo"
-        || id == "edit.redo"
-        || id == "matn.newVersion"
-    {
+    if id == "review.restrict" || id == "edit.undo" || id == "edit.redo" || id == "matn.newVersion" {
         return true;
     }
     if !id.starts_with("file.") {

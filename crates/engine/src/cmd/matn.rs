@@ -49,15 +49,9 @@ pub fn specs() -> Vec<CommandSpec> {
     const SET_AMOUNT: &str = r#"{"tag": string, "value": string | number, "kind"?: "amount" | "area" | "count" | "date" | "year", "case"?: "nom" | "gen", "withNumbers"?: bool, "currency"?: string}"#;
     const APPROVE: &str = r#"{"signer"?: string}"#;
     vec![
-        CommandSpec::new("matn.fill", "Matn: Fill Variable", LOC, fill)
-            .params(FILL)
-            .when(not_approved),
-        CommandSpec::new("matn.setAmount", "Matn: Set Amount (Tafqit)", LOC, set_amount)
-            .params(SET_AMOUNT)
-            .when(not_approved),
-        CommandSpec::new("matn.approve", "Matn: Approve (Freeze)", LOC, approve)
-            .params(APPROVE)
-            .when(not_approved),
+        CommandSpec::new("matn.fill", "Matn: Fill Variable", LOC, fill).params(FILL).when(not_approved),
+        CommandSpec::new("matn.setAmount", "Matn: Set Amount (Tafqit)", LOC, set_amount).params(SET_AMOUNT).when(not_approved),
+        CommandSpec::new("matn.approve", "Matn: Approve (Freeze)", LOC, approve).params(APPROVE).when(not_approved),
         CommandSpec::new("matn.newVersion", "Matn: New Revision", LOC, new_version),
         CommandSpec::new("matn.status", "Matn: Status", LOC, status).pure(),
         CommandSpec::new("matn.verify", "Matn: Verify Approval", LOC, verify).pure(),
@@ -73,19 +67,11 @@ fn revision_of(s: &Session) -> i64 {
 }
 
 fn not_approved(s: &Session) -> Option<&'static str> {
-    if state_of(s) == "approved" {
-        Some("the document is approved (frozen): use matn.newVersion to start a new revision")
-    } else {
-        None
-    }
+    if state_of(s) == "approved" { Some("the document is approved (frozen): use matn.newVersion to start a new revision") } else { None }
 }
 
 fn vars_of(s: &Session) -> serde_json::Map<String, Value> {
-    s.doc
-        .custom_prop(VARS_PROP)
-        .and_then(|v| serde_json::from_str::<Value>(v).ok())
-        .and_then(|v| v.as_object().cloned())
-        .unwrap_or_default()
+    s.doc.custom_prop(VARS_PROP).and_then(|v| serde_json::from_str::<Value>(v).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default()
 }
 
 fn store_var(s: &mut Session, tag: &str, stored: &str) {
@@ -134,18 +120,13 @@ fn content_base_props(s: &Session, r: &ControlRange) -> CharProps {
 /// positions stay valid. Returns the count filled and the position after the first
 /// (earliest) filled control, for the caret.
 fn fill_tag(s: &mut Session, tag: &str, text: &str) -> Result<(usize, Pos), CmdError> {
-    let mut ranges: Vec<ControlRange> =
-        s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.tag == tag).collect();
+    let mut ranges: Vec<ControlRange> = s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.tag == tag).collect();
     if ranges.is_empty() {
-        return Err(CmdError::Failed(format!(
-            "matn: no content control with tag {tag:?} in the document body"
-        )));
+        return Err(CmdError::Failed(format!("matn: no content control with tag {tag:?} in the document body")));
     }
     if ranges.iter().any(|r| !r.control.lock.can_edit()) {
         s.status = CANT_EDIT.to_string();
-        return Err(CmdError::Failed(format!(
-            "matn: the content control {tag:?} can't be edited (locked)"
-        )));
+        return Err(CmdError::Failed(format!("matn: the content control {tag:?} can't be edited (locked)")));
     }
     ranges.sort_by(|a, b| b.start.cmp(&a.start));
     let mut caret = ranges[0].start.clone();
@@ -197,10 +178,7 @@ fn set_amount(s: &mut Session, v: &Value) -> CmdResult {
     let (stored, display) = match kind {
         "amount" => {
             let cents = letters::parse_amount_cents(&raw).map_err(bad)?;
-            (
-                letters::canonical_amount(cents),
-                letters::amount_words_cents(cents, currency, case, with_numbers),
-            )
+            (letters::canonical_amount(cents), letters::amount_words_cents(cents, currency, case, with_numbers))
         }
         "area" => {
             let cents = letters::parse_amount_cents_area(&raw).map_err(bad)?;
@@ -223,9 +201,7 @@ fn set_amount(s: &mut Session, v: &Value) -> CmdResult {
             (d.year.to_string(), letters::year_to_words(&d, with_numbers))
         }
         other => {
-            return Err(CmdError::Params(format!(
-                "unknown `kind` {other:?}: amount, area, count, date or year"
-            )));
+            return Err(CmdError::Params(format!("unknown `kind` {other:?}: amount, area, count, date or year")));
         }
     };
     let (filled, end) = fill_tag(s, &tag, &display)?;
@@ -235,8 +211,7 @@ fn set_amount(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn save_docx(doc: &Document) -> Result<Vec<u8>, CmdError> {
-    crate::io::save_bytes_opts("contract.docx", doc, &crate::io::ExportOptions::default())
-        .map_err(CmdError::Failed)
+    crate::io::save_bytes_opts("contract.docx", doc, &crate::io::ExportOptions::default()).map_err(CmdError::Failed)
 }
 
 /// `matn.approve`: the reference approval gate (no variable left at its placeholder, a
@@ -251,20 +226,11 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     }
     let controls = s.doc.control_ranges(StoryRef::Body);
     if controls.is_empty() {
-        return Err(CmdError::Disabled(
-            "matn.approve: the document has no Matn variables (content controls)",
-        ));
+        return Err(CmdError::Disabled("matn.approve: the document has no Matn variables (content controls)"));
     }
-    let unfilled: Vec<String> = controls
-        .iter()
-        .filter(|r| r.control.showing_placeholder)
-        .map(|r| r.control.tag.clone())
-        .collect();
+    let unfilled: Vec<String> = controls.iter().filter(|r| r.control.showing_placeholder).map(|r| r.control.tag.clone()).collect();
     if !unfilled.is_empty() {
-        return Err(CmdError::Disabled(format!(
-            "matn.approve: unfilled variables: {}",
-            unfilled.join(", ")
-        )));
+        return Err(CmdError::Disabled(format!("matn.approve: unfilled variables: {}", unfilled.join(", "))));
     }
     if s.doc.plain_text(StoryRef::Body).trim().is_empty() {
         return Err(CmdError::Disabled("matn.approve: the document body is empty".into()));
@@ -273,11 +239,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         Some(x) => x.to_string(),
         None => {
             let author = s.author.trim();
-            if author.is_empty() {
-                "المكتب".to_string()
-            } else {
-                author.to_string()
-            }
+            if author.is_empty() { "المكتب".to_string() } else { author.to_string() }
         }
     };
     let revision = revision_of(s);
@@ -320,13 +282,8 @@ fn new_version(s: &mut Session, _v: &Value) -> CmdResult {
 /// still unfilled.
 fn status(s: &mut Session, _v: &Value) -> CmdResult {
     let variables = vars_of(s);
-    let unfilled: Vec<String> = s
-        .doc
-        .control_ranges(StoryRef::Body)
-        .into_iter()
-        .filter(|r| r.control.showing_placeholder)
-        .map(|r| r.control.tag)
-        .collect();
+    let unfilled: Vec<String> =
+        s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.showing_placeholder).map(|r| r.control.tag).collect();
     Ok(json!({
         "state": state_of(s),
         "revision": revision_of(s),
@@ -354,10 +311,7 @@ fn verify(s: &mut Session, _v: &Value) -> CmdResult {
 
 /// The current UTC time as `YYYY-MM-DDTHH:MM:SSZ`.
 fn now_iso() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     iso_from_unix(secs)
 }
 
@@ -387,70 +341,12 @@ fn iso_from_unix(secs: i64) -> String {
 /// the cube roots of the first 64 primes times 2^32 (generated exactly, one per line),
 /// and the initial state below comes from the square roots of the first 8 primes.
 const SHA256_K: [u32; 64] = [
-    0x428a2f98,
-    0x71374491,
-    0xb5c0fbcf,
-    0xe9b5dba5,
-    0x3956c25b,
-    0x59f111f1,
-    0x923f82a4,
-    0xab1c5ed5,
-    0xd807aa98,
-    0x12835b01,
-    0x243185be,
-    0x550c7dc3,
-    0x72be5d74,
-    0x80deb1fe,
-    0x9bdc06a7,
-    0xc19bf174,
-    0xe49b69c1,
-    0xefbe4786,
-    0x0fc19dc6,
-    0x240ca1cc,
-    0x2de92c6f,
-    0x4a7484aa,
-    0x5cb0a9dc,
-    0x76f988da,
-    0x983e5152,
-    0xa831c66d,
-    0xb00327c8,
-    0xbf597fc7,
-    0xc6e00bf3,
-    0xd5a79147,
-    0x06ca6351,
-    0x14292967,
-    0x27b70a85,
-    0x2e1b2138,
-    0x4d2c6dfc,
-    0x53380d13,
-    0x650a7354,
-    0x766a0abb,
-    0x81c2c92e,
-    0x92722c85,
-    0xa2bfe8a1,
-    0xa81a664b,
-    0xc24b8b70,
-    0xc76c51a3,
-    0xd192e819,
-    0xd6990624,
-    0xf40e3585,
-    0x106aa070,
-    0x19a4c116,
-    0x1e376c08,
-    0x2748774c,
-    0x34b0bcb5,
-    0x391c0cb3,
-    0x4ed8aa4a,
-    0x5b9cca4f,
-    0x682e6ff3,
-    0x748f82ee,
-    0x78a5636f,
-    0x84c87814,
-    0x8cc70208,
-    0x90befffa,
-    0xa4506ceb,
-    0xbef9a3f7,
-    0xc67178f2,
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
 ];
 
 fn sha256_hex(data: &[u8]) -> String {
@@ -463,16 +359,7 @@ fn sha256_hex(data: &[u8]) -> String {
 }
 
 fn sha256(data: &[u8]) -> [u8; 32] {
-    let mut h: [u32; 8] = [
-        0x6a09e667,
-        0xbb67ae85,
-        0x3c6ef372,
-        0xa54ff53a,
-        0x510e527f,
-        0x9b05688c,
-        0x1f83d9ab,
-        0x5be0cd19,
-    ];
+    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let mut msg = data.to_vec();
     msg.push(0x80);
@@ -483,28 +370,18 @@ fn sha256(data: &[u8]) -> [u8; 32] {
     let mut w = [0u32; 64];
     for block in msg.chunks_exact(64) {
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                block[4 * i],
-                block[4 * i + 1],
-                block[4 * i + 2],
-                block[4 * i + 3],
-            ]);
+            w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
             let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
             w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
         }
-        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) =
-            (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
+        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) = (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
         for i in 0..64 {
             let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
             let ch = (e & f) ^ (!e & g);
-            let t1 = hh
-                .wrapping_add(s1)
-                .wrapping_add(ch)
-                .wrapping_add(SHA256_K[i])
-                .wrapping_add(w[i]);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA256_K[i]).wrapping_add(w[i]);
             let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
             let maj = (a & b) ^ (a & c) ^ (b & c);
             let t2 = s0.wrapping_add(maj);
@@ -581,22 +458,13 @@ mod tests {
 
     #[test]
     fn sha256_vectors() {
-        assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            sha256_hex(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
+        assert_eq!(sha256_hex(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
         assert_eq!(
             sha256_hex(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
             "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
         );
-        assert_eq!(
-            sha256_hex(&vec![b'a'; 1_000_000]),
-            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
-        );
+        assert_eq!(sha256_hex(&vec![b'a'; 1_000_000]), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
     }
 
     #[test]
