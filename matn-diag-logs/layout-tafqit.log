@@ -1,0 +1,246 @@
+[1m[93mwarning[0m[1m[97m: unused workspace dependency `aes`[0m
+   [1m[96m--> [0mCargo.toml:132:1
+    [1m[96m|[0m
+[1m[96m132[0m [1m[96m|[0m aes = "0.9"
+    [1m[96m|[0m [1m[93m^^^[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `cargo::unused_workspace_dependencies` is set to `warn` by default
+[1m[96mhelp[0m: consider removing the workspace dependency `aes`
+[1m[93mwarning[0m[1m[97m: unused workspace dependency `hmac`[0m
+   [1m[96m--> [0mCargo.toml:135:1
+    [1m[96m|[0m
+[1m[96m135[0m [1m[96m|[0m hmac = "0.13"
+    [1m[96m|[0m [1m[93m^^^^[0m
+    [1m[96m|[0m
+[1m[96mhelp[0m: consider removing the workspace dependency `hmac`
+[1m[93mwarning[0m[1m[97m: unused workspace dependency `miniz_oxide`[0m
+   [1m[96m--> [0mCargo.toml:123:1
+    [1m[96m|[0m
+[1m[96m123[0m [1m[96m|[0m miniz_oxide = "0.9"
+    [1m[96m|[0m [1m[93m^^^^^^^^^^^[0m
+    [1m[96m|[0m
+[1m[96mhelp[0m: consider removing the workspace dependency `miniz_oxide`
+[1m[93mwarning[0m[1m[97m: unused workspace dependency `sha1`[0m
+   [1m[96m--> [0mCargo.toml:133:1
+    [1m[96m|[0m
+[1m[96m133[0m [1m[96m|[0m sha1 = "0.11"
+    [1m[96m|[0m [1m[93m^^^^[0m
+    [1m[96m|[0m
+[1m[96mhelp[0m: consider removing the workspace dependency `sha1`
+[1m[93mwarning[0m[1m[97m: unused workspace dependency `sha2`[0m
+   [1m[96m--> [0mCargo.toml:134:1
+    [1m[96m|[0m
+[1m[96m134[0m [1m[96m|[0m sha2 = "0.11"
+    [1m[96m|[0m [1m[93m^^^^[0m
+    [1m[96m|[0m
+[1m[96mhelp[0m: consider removing the workspace dependency `sha2`
+[1m[93mwarning[0m[1m[97m: unused field `rust-version` in `workspace.package`[0m
+  [1m[96m--> [0mCargo.toml:22:1
+   [1m[96m|[0m
+[1m[96m22[0m [1m[96m|[0m rust-version = "1.95"
+   [1m[96m|[0m [1m[93m^^^^^^^^^^^^[0m
+   [1m[96m|[0m
+   [1m[96m= [0m[1m[97mnote[0m: `cargo::unused_workspace_package_fields` is set to `warn` by default
+[1m[96mhelp[0m: consider removing the field `workspace.package.rust-version`
+[1m[93mwarning[0m[1m[97m: unused field `repository` in `workspace.package`[0m
+  [1m[96m--> [0mCargo.toml:23:1
+   [1m[96m|[0m
+[1m[96m23[0m [1m[96m|[0m repository = "https://github.com/storytold/wordcraft"
+   [1m[96m|[0m [1m[93m^^^^^^^^^^[0m
+   [1m[96m|[0m
+[1m[96mhelp[0m: consider removing the field `workspace.package.repository`
+[1m[93mwarning[0m: workspace (manifest) generated 7 warnings
+[1m[93mwarning[0m: patch `egui_demo_lib v0.37.0 (https://github.com/storytold/egui.git?rev=dab3e05b3ee4636814834c5d846e12ebcf133dc6#dab3e05b)` was not used in the crate graph
+[1m[93mwarning[0m: patch `egui_inspection v0.37.0 (https://github.com/storytold/egui.git?rev=dab3e05b3ee4636814834c5d846e12ebcf133dc6#dab3e05b)` was not used in the crate graph
+[1m[93mwarning[0m: patch `egui_system_font_provider v0.37.0 (https://github.com/storytold/egui.git?rev=dab3e05b3ee4636814834c5d846e12ebcf133dc6#dab3e05b)` was not used in the crate graph
+[1m[93mwarning[0m: patch `hayro v0.7.1 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)` was not used in the crate graph
+[1m[96mhelp[0m: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+[1m[92m   Compiling[0m proc-macro2 v1.0.109
+[1m[92m   Compiling[0m cfg-if v1.0.5
+[1m[92m   Compiling[0m serde_core v1.0.230
+[1m[92m   Compiling[0m simd-adler32 v0.3.10
+[1m[92m   Compiling[0m stable_deref_trait v1.2.1
+[1m[92m   Compiling[0m adler2 v2.0.1
+[1m[92m   Compiling[0m miniz_oxide v0.9.1
+[1m[92m   Compiling[0m crc32fast v1.5.6
+[1m[92m   Compiling[0m zlib-rs v0.6.10
+[1m[92m   Compiling[0m quote v1.0.47
+[1m[92m   Compiling[0m syn v3.0.10
+[1m[92m   Compiling[0m syn v2.0.119
+[1m[92m   Compiling[0m crossbeam-utils v0.8.23
+[1m[92m   Compiling[0m flate2 v1.1.11
+[1m[92m   Compiling[0m typenum v1.20.1
+[1m[92m   Compiling[0m synstructure v0.14.0
+[1m[92m   Compiling[0m generic-array v0.14.7
+[1m[92m   Compiling[0m crossbeam-epoch v0.9.21
+[1m[92m   Compiling[0m zune-core v0.5.6
+[1m[92m   Compiling[0m crossbeam-deque v0.8.8
+[1m[92m   Compiling[0m quick-error v2.0.1
+[1m[92m   Compiling[0m weezl v0.1.12
+[1m[92m   Compiling[0m memchr v2.8.4
+[1m[92m   Compiling[0m num-traits v0.2.19
+[1m[92m   Compiling[0m rayon-core v1.13.0
+[1m[92m   Compiling[0m zune-jpeg v0.5.19
+[1m[92m   Compiling[0m block-buffer v0.10.4
+[1m[92m   Compiling[0m crypto-common v0.1.7
+[1m[92m   Compiling[0m bitflags v2.13.2
+[1m[92m   Compiling[0m litemap v0.8.3
+[1m[92m   Compiling[0m fax v0.2.7
+[1m[92m   Compiling[0m writeable v0.6.4
+[1m[92m   Compiling[0m utf_types v1.0.0
+[1m[92m   Compiling[0m utf8_iter v1.1.0
+[1m[92m   Compiling[0m digest v0.10.7
+[1m[92m   Compiling[0m miniz_oxide v0.8.9
+[1m[92m   Compiling[0m either v1.19.0
+[1m[92m   Compiling[0m rayon v1.12.0
+[1m[92m   Compiling[0m fdeflate v0.3.7
+[1m[92m   Compiling[0m byteorder-lite v0.1.0
+[1m[92m   Compiling[0m pxfm v0.2.4
+[1m[92m   Compiling[0m color_quant v1.1.0
+[1m[92m   Compiling[0m serde_json v1.0.157
+[1m[92m   Compiling[0m winnow v1.0.5
+[1m[92m   Compiling[0m toml_parser v1.1.7+spec-1.1.0
+[1m[92m   Compiling[0m moxcms v0.8.2
+[1m[92m   Compiling[0m serde_derive v1.0.230
+[1m[92m   Compiling[0m zerofrom-derive v0.1.8
+[1m[92m   Compiling[0m zerofrom v0.1.8
+[1m[92m   Compiling[0m yoke-derive v0.8.4
+[1m[92m   Compiling[0m bytemuck_derive v1.12.1
+[1m[92m   Compiling[0m serde v1.0.230
+[1m[92m   Compiling[0m smallvec v1.16.7
+[1m[92m   Compiling[0m zerovec-derive v0.11.7
+[1m[92m   Compiling[0m zerocopy-derive v0.8.66
+[1m[92m   Compiling[0m yoke v0.8.4
+[1m[92m   Compiling[0m displaydoc v0.2.7
+[1m[92m   Compiling[0m zerovec v0.11.9
+[1m[92m   Compiling[0m bytemuck v1.25.2
+[1m[92m   Compiling[0m thiserror-impl v2.0.24
+[1m[92m   Compiling[0m potential_utf v0.1.6
+[1m[92m   Compiling[0m qoi v0.4.1
+[1m[92m   Compiling[0m font-types v0.12.7
+[1m[92m   Compiling[0m multiversion-macros v0.8.1
+[1m[92m   Compiling[0m tinystr v0.8.5
+[1m[92m   Compiling[0m icu_locale_core v2.3.0
+[1m[92m   Compiling[0m zerotrie v0.2.5
+[1m[92m   Compiling[0m icu_provider v2.3.1
+[1m[92m   Compiling[0m icu_collections v2.3.0
+[1m[92m   Compiling[0m gif v0.14.2
+[1m[92m   Compiling[0m png v0.18.1
+[1m[92m   Compiling[0m thiserror v2.0.24
+[1m[92m   Compiling[0m icu_normalizer_data v2.3.0
+[1m[92m   Compiling[0m zmij v1.0.23
+[1m[92m   Compiling[0m icu_properties_data v2.3.0
+[1m[92m   Compiling[0m md-5 v0.10.6
+[1m[92m   Compiling[0m once_cell v1.21.4
+[1m[92m   Compiling[0m foldhash v0.2.0
+[1m[92m   Compiling[0m itoa v1.0.19
+[1m[92m   Compiling[0m craft-cms v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m icu_properties v2.3.0
+[1m[92m   Compiling[0m zerocopy v0.8.66
+[1m[92m   Compiling[0m icu_normalizer v2.3.0
+[1m[92m   Compiling[0m multiversion v0.8.1
+[1m[92m   Compiling[0m craft-color v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m zeroize_derive v1.5.0
+[1m[92m   Compiling[0m toml_datetime v1.1.3+spec-1.1.0
+[1m[92m   Compiling[0m chrono v0.4.46
+[1m[92m   Compiling[0m half v2.7.1
+[1m[92m   Compiling[0m tiff v0.11.3
+[1m[92m   Compiling[0m image v0.25.10
+[1m[92m   Compiling[0m craft-tiff v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m quick-xml v0.41.0
+[1m[92m   Compiling[0m zune-inflate v0.2.56
+[1m[92m   Compiling[0m lebe v0.5.3
+[1m[92m   Compiling[0m arrayvec v0.7.9
+[1m[92m   Compiling[0m windows-link v0.101.0
+[1m[92m   Compiling[0m bit_field v0.10.4
+[1m[92m   Compiling[0m equivalent v1.0.3
+[1m[92m   Compiling[0m fearless_simd v0.4.1
+[1m[92m   Compiling[0m cpufeatures v0.2.17
+[1m[92m   Compiling[0m sha2 v0.10.9
+[1m[92m   Compiling[0m indexmap v2.15.0
+[1m[92m   Compiling[0m exr v1.74.3
+[1m[92m   Compiling[0m windows-sys v0.101.0
+[1m[92m   Compiling[0m hayro-jpeg2000 v0.3.5
+[1m[92m   Compiling[0m polycool v0.4.0
+[1m[92m   Compiling[0m craft-metadata v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m zeroize v1.9.2
+[1m[92m   Compiling[0m toml v1.1.8+spec-1.1.0
+[1m[92m   Compiling[0m craft-color-transform v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m idna_adapter v1.2.2
+[1m[92m   Compiling[0m constant_time_eq v0.6.2
+[1m[92m   Compiling[0m getrandom v0.4.4
+[1m[92m   Compiling[0m craft-jpeg v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-dds v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m image-webp v0.2.5
+[1m[92m   Compiling[0m zune-jpegxl v0.5.2
+[1m[92m   Compiling[0m jpeg-encoder v0.7.1
+[1m[92m   Compiling[0m percent-encoding v2.3.2
+[1m[92m   Compiling[0m typed-path v0.13.0
+[1m[92m   Compiling[0m alloc-no-stdlib v2.0.4
+[1m[92m   Compiling[0m log v0.4.35
+[1m[92m   Compiling[0m alloc-stdlib v0.2.4
+[1m[92m   Compiling[0m form_urlencoded v1.2.3
+[1m[92m   Compiling[0m craft-image-codecs v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m zip v9.10.1
+[1m[92m   Compiling[0m craft-proof v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m idna v1.1.0
+[1m[92m   Compiling[0m kurbo v0.13.2
+[1m[92m   Compiling[0m read-fonts v0.46.0
+[1m[92m   Compiling[0m read-fonts v0.47.0
+[1m[92m   Compiling[0m serde_spanned v1.1.3
+[1m[92m   Compiling[0m scopeguard v1.2.0
+[1m[92m   Compiling[0m simdutf8 v0.1.5
+[1m[92m   Compiling[0m bytes v1.12.2
+[1m[92m   Compiling[0m wordcraft-fonts v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\fonts)
+[1m[92m   Compiling[0m tinyvec v1.13.3
+[1m[92m   Compiling[0m core_detect v1.0.0
+[1m[92m   Compiling[0m encoding_rs v0.8.44
+[1m[92m   Compiling[0m harfrust v0.16.2
+[1m[92m   Compiling[0m skrifa v0.49.0
+[1m[92m   Compiling[0m unicode-normalization v0.1.26
+[1m[92m   Compiling[0m wuff v0.2.10
+[1m[92m   Compiling[0m wordcraft-geom v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\geom)
+[1m[92m   Compiling[0m url v2.5.9
+[1m[92m   Compiling[0m craft-zip v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m brotli-decompressor v5.0.3
+[1m[92m   Compiling[0m unicode-segmentation v1.14.0
+[1m[92m   Compiling[0m craft-codepage v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m unicode-script v0.5.9
+[1m[92m   Compiling[0m unicode-bidi v0.3.18
+[1m[92m   Compiling[0m base64 v0.23.1
+[1m[92m   Compiling[0m wordcraft-doc v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\doc)
+[1m[91merror[E0004][0m[1m[97m: non-exhaustive patterns: `NumFormat::ArabicAmount`, `NumFormat::ArabicAmountGen`, `NumFormat::ArabicArea` and 6 more not covered[0m
+   [1m[96m--> [0mcrates\doc\src\section.rs:233:15
+    [1m[96m|[0m
+[1m[96m233[0m [1m[96m|[0m         match self {
+    [1m[96m|[0m               [1m[91m^^^^[0m [1m[91mpatterns `NumFormat::ArabicAmount`, `NumFormat::ArabicAmountGen`, `NumFormat::ArabicArea` and 6 more not covered[0m
+    [1m[96m|[0m
+[1m[92mnote[0m: `NumFormat` defined here
+   [1m[96m--> [0mcrates\doc\src\section.rs:52:10
+    [1m[96m|[0m
+[1m[96m 52[0m [1m[96m|[0m pub enum NumFormat {
+    [1m[96m|[0m          [1m[92m^^^^^^^^^[0m
+[1m[96m...[0m
+[1m[96m119[0m [1m[96m|[0m     ArabicAmount,
+    [1m[96m|[0m     [1m[96m------------[0m [1m[96mnot covered[0m
+[1m[96m120[0m [1m[96m|[0m     ArabicAmountGen,
+    [1m[96m|[0m     [1m[96m---------------[0m [1m[96mnot covered[0m
+[1m[96m121[0m [1m[96m|[0m     ArabicArea,
+    [1m[96m|[0m     [1m[96m----------[0m [1m[96mnot covered[0m
+[1m[96m122[0m [1m[96m|[0m     ArabicAreaGen,
+    [1m[96m|[0m     [1m[96m-------------[0m [1m[96mnot covered[0m
+[1m[96m123[0m [1m[96m|[0m     ArabicCount,
+    [1m[96m|[0m     [1m[96m-----------[0m [1m[96mnot covered[0m
+    [1m[96m= [0m[1m[97mnote[0m: the matched value is of type `NumFormat`
+[1m[96mhelp[0m: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown, or multiple match arms
+    [1m[96m|[0m
+[1m[96m295[0m [92m~ [0m            NumFormat::DollarText => "dollarText"[92m,[0m
+[1m[96m296[0m [92m~             _ => todo!()[0m,
+    [1m[96m|[0m
+
+[1m[97mFor more information about this error, try `rustc --explain E0004`.[0m
+[1m[91merror[0m: could not compile `wordcraft-doc` (lib) due to 1 previous error
+[1m[93mwarning[0m: build failed, waiting for other jobs to finish...

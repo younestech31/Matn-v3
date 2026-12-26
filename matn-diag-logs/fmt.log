@@ -1,0 +1,15 @@
+cargo 1.101.0 (6b5fa4792 2026-12-16)
+rustc 1.101.0 (4fe83d837 2026-12-22)
+rustfmt 1.12.0-stable (4fe83d837d 2026-12-22)
+error: expected identifier, found reserved keyword `gen`
+   --> \\?\D:\a\Matn-v3\Matn-v3\crates\layout\src\tafqit.rs:415:13
+    |
+415 |         let gen = amount_value_words(2.0, true).unwrap();
+    |             ^^^ expected identifier, found reserved keyword
+    |
+help: escape `gen` to use it as an identifier
+    |
+415 |         let r#gen = amount_value_words(2.0, true).unwrap();
+    |             ++
+
+Error writing files: failed to resolve mod `tafqit`: cannot parse \\?\D:\a\Matn-v3\Matn-v3\crates\layout\src\tafqit.rs

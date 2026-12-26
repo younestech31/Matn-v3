@@ -27,9 +27,7 @@ const SCHEMA_VERSION: i64 = 1;
 const UNAVAILABLE: &str = "the Matn office database is unavailable on this platform (Windows desktop only)";
 
 /// The nine lifecycle states, in order (reference `ce/lifecycle.py` `ORDER`).
-pub const ORDER: [&str; 9] = [
-    "DEPOSIT", "DRAFTED", "APPROVED", "INDEXED", "EXPORTED", "REGISTERED", "PUBLISHED", "DELIVERED", "ARCHIVED",
-];
+pub const ORDER: [&str; 9] = ["DEPOSIT", "DRAFTED", "APPROVED", "INDEXED", "EXPORTED", "REGISTERED", "PUBLISHED", "DELIVERED", "ARCHIVED"];
 
 /// The Arabic label of a lifecycle state (reference `LABELS_AR`, shortened).
 pub fn state_label_ar(state: &str) -> &'static str {
@@ -232,10 +230,7 @@ impl Office {
     #[cfg(not(target_arch = "wasm32"))]
     fn audit(&self, contract_id: i64, event: &str, detail: &str, now: &str) -> Result<(), String> {
         self.conn
-            .execute(
-                "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, ?2, ?3, ?4)",
-                params![contract_id, event, detail, now],
-            )
+            .execute("INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, ?2, ?3, ?4)", params![contract_id, event, detail, now])
             .map_err(err)?;
         Ok(())
     }
@@ -261,9 +256,7 @@ impl Office {
             let reference = match reference.map(str::trim).filter(|r| !r.is_empty()) {
                 Some(r) => r.to_string(),
                 None => {
-                    let next: i64 = tx
-                        .query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM contracts", [], |r| r.get(0))
-                        .map_err(err)?;
+                    let next: i64 = tx.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM contracts", [], |r| r.get(0)).map_err(err)?;
                     format!("C-{next:06}")
                 }
             };
@@ -274,11 +267,7 @@ impl Office {
             .map_err(err)?;
             let id = tx.last_insert_rowid();
             for (name, role) in parties {
-                tx.execute(
-                    "INSERT INTO parties(contract_id, name, role) VALUES (?1, ?2, ?3)",
-                    params![id, name, role],
-                )
-                .map_err(err)?;
+                tx.execute("INSERT INTO parties(contract_id, name, role) VALUES (?1, ?2, ?3)", params![id, name, role]).map_err(err)?;
             }
             tx.execute(
                 "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'created', ?2, ?3)",
@@ -299,11 +288,7 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let found = if let Ok(id) = key.trim().parse::<i64>() {
-                self.contract_by_id(id).ok()
-            } else {
-                None
-            };
+            let found = if let Ok(id) = key.trim().parse::<i64>() { self.contract_by_id(id).ok() } else { None };
             match found {
                 Some(c) => Ok(Some(c)),
                 None => self
@@ -317,9 +302,7 @@ impl Office {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn contract_by_id(&self, id: i64) -> Result<Contract, String> {
-        self.conn
-            .query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE id = ?1"), params![id], row_contract)
-            .map_err(err)
+        self.conn.query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE id = ?1"), params![id], row_contract).map_err(err)
     }
 
     /// Every contract, oldest first.
@@ -330,10 +313,7 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let mut stmt = self
-                .conn
-                .prepare(&format!("SELECT {CONTRACT_COLS} FROM contracts ORDER BY id"))
-                .map_err(err)?;
+            let mut stmt = self.conn.prepare(&format!("SELECT {CONTRACT_COLS} FROM contracts ORDER BY id")).map_err(err)?;
             let rows = stmt.query_map([], row_contract).map_err(err)?;
             let mut out = Vec::new();
             for row in rows {
@@ -352,13 +332,8 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT name, role FROM parties WHERE contract_id = ?1 ORDER BY id")
-                .map_err(err)?;
-            let rows = stmt
-                .query_map(params![contract_id], |row| Ok(Party { name: row.get(0)?, role: row.get(1)? }))
-                .map_err(err)?;
+            let mut stmt = self.conn.prepare("SELECT name, role FROM parties WHERE contract_id = ?1 ORDER BY id").map_err(err)?;
+            let rows = stmt.query_map(params![contract_id], |row| Ok(Party { name: row.get(0)?, role: row.get(1)? })).map_err(err)?;
             let mut out = Vec::new();
             for row in rows {
                 out.push(row.map_err(err)?);
@@ -382,10 +357,7 @@ impl Office {
             }
             for (name, role) in parties {
                 self.conn
-                    .execute(
-                        "INSERT INTO parties(contract_id, name, role) VALUES (?1, ?2, ?3)",
-                        params![contract_id, name, role],
-                    )
+                    .execute("INSERT INTO parties(contract_id, name, role) VALUES (?1, ?2, ?3)", params![contract_id, name, role])
                     .map_err(err)?;
             }
             self.audit(contract_id, "parties", &format!("{} party record(s)", parties.len()), now)
@@ -403,16 +375,11 @@ impl Office {
         #[cfg(not(target_arch = "wasm32"))]
         {
             if !ctype.trim().is_empty() {
-                self.conn
-                    .execute("UPDATE contracts SET type = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, ctype, now])
-                    .map_err(err)?;
+                self.conn.execute("UPDATE contracts SET type = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, ctype, now]).map_err(err)?;
             }
             if let Some(v) = value_cents {
                 self.conn
-                    .execute(
-                        "UPDATE contracts SET value_cents = ?2, updated_at = ?3 WHERE id = ?1",
-                        params![contract_id, v, now],
-                    )
+                    .execute("UPDATE contracts SET value_cents = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, v, now])
                     .map_err(err)?;
             }
             Ok(())
@@ -442,10 +409,7 @@ impl Office {
                     return Ok(());
                 }
                 self.conn
-                    .execute(
-                        &format!("UPDATE contracts SET {column} = ?2, updated_at = ?3 WHERE id = ?1"),
-                        params![contract_id, value, now],
-                    )
+                    .execute(&format!("UPDATE contracts SET {column} = ?2, updated_at = ?3 WHERE id = ?1"), params![contract_id, value, now])
                     .map_err(err)?;
                 Ok(())
             };
@@ -506,11 +470,7 @@ impl Office {
             )
             .map_err(err)?;
             let id = tx.last_insert_rowid();
-            tx.execute(
-                "UPDATE contracts SET state = 'APPROVED', updated_at = ?2 WHERE id = ?1",
-                params![contract_id, approved_at],
-            )
-            .map_err(err)?;
+            tx.execute("UPDATE contracts SET state = 'APPROVED', updated_at = ?2 WHERE id = ?1", params![contract_id, approved_at]).map_err(err)?;
             tx.execute(
                 "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'approved', ?2, ?3)",
                 params![contract_id, format!("{number} revision {revision} approved by {signer}"), approved_at],
@@ -601,14 +561,7 @@ impl Office {
     /// `draft_exists` says the session holds a draft document; `hash_valid` is
     /// the caller's check that the approved file's bytes still match the stored
     /// fingerprint (`Some(true)` only when a file was hashed and matched).
-    pub fn transition(
-        &mut self,
-        contract_id: i64,
-        to: &str,
-        draft_exists: bool,
-        hash_valid: Option<bool>,
-        now: &str,
-    ) -> Result<Contract, String> {
+    pub fn transition(&mut self, contract_id: i64, to: &str, draft_exists: bool, hash_valid: Option<bool>, now: &str) -> Result<Contract, String> {
         #[cfg(target_arch = "wasm32")]
         {
             let _ = (contract_id, to, draft_exists, hash_valid, now);
@@ -681,12 +634,7 @@ impl Office {
                 }
                 _ => {}
             }
-            self.conn
-                .execute(
-                    "UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1",
-                    params![contract_id, to, now],
-                )
-                .map_err(err)?;
+            self.conn.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
             let from = contract.state.clone();
             self.audit(contract_id, "transition", &format!("{from} → {to}"), now)?;
             self.contract_by_id(contract_id)
@@ -716,14 +664,9 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let mut stmt = self
-                .conn
-                .prepare("SELECT event, detail, at FROM audit WHERE contract_id = ?1 ORDER BY id DESC LIMIT ?2")
-                .map_err(err)?;
+            let mut stmt = self.conn.prepare("SELECT event, detail, at FROM audit WHERE contract_id = ?1 ORDER BY id DESC LIMIT ?2").map_err(err)?;
             let rows = stmt
-                .query_map(params![contract_id, limit], |row| {
-                    Ok(AuditRow { event: row.get(0)?, detail: row.get(1)?, at: row.get(2)? })
-                })
+                .query_map(params![contract_id, limit], |row| Ok(AuditRow { event: row.get(0)?, detail: row.get(1)?, at: row.get(2)? }))
                 .map_err(err)?;
             let mut out = Vec::new();
             for row in rows {
