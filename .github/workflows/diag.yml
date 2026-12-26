@@ -31,12 +31,18 @@ jobs:
           s=${PIPESTATUS[0]}
           cargo check -p wordcraft-engine --locked --tests 2>&1 | tee tests.log
           t=${PIPESTATUS[0]}
+          cargo test -p wordcraft-engine --locked --lib matn 2>&1 | tee testrun.log
+          r=${PIPESTATUS[0]}
           {
-            echo "lib exit: $s   tests exit: $t"
+            echo "lib exit: $s   tests exit: $t   testrun exit: $r"
             echo "===== LIB errors ====="
             grep -E "^error(\[|:)" -A 14 lib.log | head -n 300
             echo "===== TESTS errors ====="
             grep -E "^error(\[|:)" -A 14 tests.log | head -n 300
+            echo "===== TEST RUN failures ====="
+            grep -E "FAILED|failures:|panicked|^test .* \.\.\." testrun.log | head -n 120
+            echo "===== TEST RUN tail ====="
+            tail -n 150 testrun.log
           } > diag-errors.txt
           wc -l diag-errors.txt
           git config user.name "github-actions[bot]"
@@ -44,4 +50,4 @@ jobs:
           git add diag-errors.txt
           git commit -m "diag: surface cargo errors (temporary)" || true
           git push origin HEAD:arena/d5269a43-matn-v3 || true
-          if [ "$s" -ne 0 ] || [ "$t" -ne 0 ]; then exit 1; fi
+          if [ "$s" -ne 0 ] || [ "$t" -ne 0 ] || [ "$r" -ne 0 ]; then exit 1; fi
