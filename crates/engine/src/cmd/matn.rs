@@ -1467,7 +1467,7 @@ mod tests {
         let mut s = filled_form();
         let ap = approve_form(&mut s, &dir);
         let r2 = dir.join("contract-R2.docx");
-        run(&mut s, "matn.newVersion", &json!({"office": office, "path": r2}));
+        run(&mut s, "matn.newVersion", json!({"office": office, "path": r2}));
         let db = office::Office::open_existing(&office).expect("office db");
         let contract = db.find_contract(ap["contractId"].as_str().unwrap()).expect("find").expect("contract");
         assert_eq!(contract.state, "DRAFTED");
