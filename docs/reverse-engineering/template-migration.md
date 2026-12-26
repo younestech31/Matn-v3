@@ -1,9 +1,10 @@
 # Template migration — the 17 official Matn templates
 
-Status: **specified, not yet executed** (phase 2, slice 1 proves the target
-mechanisms on a synthetic form; the pilot conversion is the next step).
-Reference originals: `younestech31/Matn` → `contract-engine/assets/templates/`
-(commit `f9719cb`). Decisions: `docs/adr/0001-matn-live-session-binding.md`.
+Status: **pilot executed** (`acte.docx` converted 2026-12-26 via
+`tools/matn/convert_template.py`; the remaining 16 follow one at a time).
+Reference originals: `younestech31/Matn` →
+`contract-engine/assets/templates/matn/` (commit `f9719cb`).
+Decisions: `docs/adr/0001-matn-live-session-binding.md`.
 
 ## Principle
 
@@ -66,18 +67,41 @@ are byte-identical, so the pilot conversion below covers both).
 5. **Acceptance**: open the converted copy in WordCraft; `matn.status` must
    list exactly the manifest variables as `unfilled`; fill them
    (`matn.fill` / `matn.setAmount`); `matn.approve` must succeed and
-   `matn.verify` must report `valid: true`; the approved file must reopen in
+   `matn.verify` must report `valid: true` (including after the approved file
+   is saved and reopened — the digest normalizes `file.save` stamps); the
+   approved file must reopen in
    Word as a normal restricted document. Keep original + converted +
    manifest together; never overwrite the original.
 
-## Pilot
+## Pilot (executed 2026-12-26)
 
-`acte.docx` first (the standard deed; `copie_acte.docx` is byte-identical).
-Known `acte` variables from the reference inventory include a numeric-clause
-block, the act number/type/date in letters, the office name/address and the
-registration mention — the pilot manifest records the authoritative list from
-the step-2 scan. After the pilot passes acceptance, convert the remaining 16
-one by one (each with its own manifest), never in bulk.
+`acte.docx` converted with `tools/matn/convert_template.py` (stdlib-only,
+fail-safe: unsupported syntaxes or ambiguous runs abort the conversion):
+
+- converted copy: `assets/templates/matn/acte.docx`
+  (SHA-256 `dfa18a27660b945490cb447bc1476030a8168e59324eb569aff3425c156770bd`,
+  15,844 bytes; the original `32f6791d…` above is untouched — hash-verified);
+- manifest: `assets/templates/matn/acte.manifest.json` — 12 tokens inventoried,
+  10 variables (one occurrence each; `anne2lettre_acte` kind `year`, the rest
+  text, all mandatory); `${block}` became one block Rich Text control
+  (`tag=block`) around the titre/clause paragraphs, whose own tokens became
+  tagged controls inside it;
+- acceptance evidence: `docs/reverse-engineering/pilot-acceptance/` (CLI logs,
+  scripts, approved R1 and revised R2 outputs). `matn.status` listed exactly
+  the 10 manifest variables as unfilled; fill + `matn.setAmount` (year) +
+  approve + verify passed; editing the approved file was refused (frozen);
+  `matn.newVersion` → fill → re-approve → verify passed, and the saved R2 file
+  reopens approved with `matn.verify` still `valid: true`. The engine test
+  `pilot_acte_template_acceptance` pins the same flow in CI.
+
+One real bug surfaced and was fixed in `matn.rs` during the pilot: `file.save`
+restamps core properties/zoom on every write (as Word does), so a digest over
+unstamped bytes verified in-session but not after save/reopen. The approval
+digest now normalizes those stamps away (`attestation_digest`), on both sides.
+
+`copie_acte.docx` is the identical original, so its conversion produces the
+same document bytes under its own manifest when its turn comes. Convert the
+remaining templates one by one (each with its own manifest), never in bulk.
 
 ## Out of scope here
 
