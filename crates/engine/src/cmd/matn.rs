@@ -595,4 +595,58 @@ mod tests {
         assert!(s.run("matn.fill", &json!({"tag": "missing", "value": "v"})).is_err());
         assert!(s.run("matn.newVersion", &json!({})).is_err());
     }
+
+    /// The pilot-converted official template (`assets/templates/matn/acte.docx`,
+    /// manifest beside it): the converted control set must match the manifest
+    /// variables exactly, and the full office flow must run on the real template.
+    #[test]
+    fn pilot_acte_template_acceptance() {
+        let bytes = include_bytes!("../../../../assets/templates/matn/acte.docx");
+        let doc = crate::io::open_bytes("acte.docx", bytes).expect("converted acte opens");
+        let mut s = Session::new(doc);
+        let expected = [
+            "anne2lettre_acte",
+            "clause",
+            "date_acte",
+            "jourmois2lettre_acte",
+            "num_acte",
+            "office_addr",
+            "office_name",
+            "tasjil_acte",
+            "titre",
+            "type_acte",
+        ];
+        let status = run(&mut s, "matn.status", json!({}));
+        let mut unfilled: Vec<&str> = status["unfilled"].as_array().expect("unfilled list").iter().filter_map(Value::as_str).collect();
+        unfilled.sort_unstable();
+        assert_eq!(unfilled, expected, "converted controls must match the manifest variables");
+        let fill = |s: &mut Session, tag: &str, value: &str| {
+            run(s, "matn.fill", json!({"tag": tag, "value": value}));
+        };
+        fill(&mut s, "office_name", "الأستاذ محمد بن يوسف");
+        fill(&mut s, "office_addr", "حي الاستقلال، الجزائر العاصمة");
+        fill(&mut s, "type_acte", "عقد بيع عقار");
+        fill(&mut s, "num_acte", "2026/0123");
+        fill(&mut s, "date_acte", "2026/03/04");
+        fill(&mut s, "jourmois2lettre_acte", "الرابع مارس (2026/03/04)");
+        fill(&mut s, "tasjil_acte", "مسجل بالأستاذ محمد بن يوسف تحت رقم 2026/045");
+        fill(&mut s, "titre", "البند الأول: التعريف بالأطراف");
+        fill(&mut s, "clause", "حضر أمامنا الطرفان المذكوران أعلاه، وصرحا بقبول مضمون هذا العقد.");
+        let amount = run(&mut s, "matn.setAmount", json!({"tag": "anne2lettre_acte", "value": "2026-03-04", "kind": "year"}));
+        assert_eq!(amount["display"].as_str(), Some("ألفان وستة وعشرون (2026)"));
+        assert_eq!(amount["stored"].as_str(), Some("2026"));
+        let status = run(&mut s, "matn.status", json!({}));
+        assert_eq!(status["unfilled"].as_array().expect("unfilled list").len(), 0);
+        run(&mut s, "matn.approve", json!({"signer": "الأستاذ محمد بن يوسف"}));
+        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
+        let text = body_text(&s);
+        assert!(text.contains("الأستاذ محمد بن يوسف"), "office name in body: {text}");
+        assert!(text.contains("ألفان وستة وعشرون (2026)"), "year tafqit in body: {text}");
+        assert!(text.contains("الرابع مارس (2026/03/04)"), "day-month words in body: {text}");
+        assert!(text.contains("البند الأول: التعريف بالأطراف"), "clause title in body: {text}");
+        run(&mut s, "matn.newVersion", json!({}));
+        fill(&mut s, "num_acte", "2026/0124");
+        run(&mut s, "matn.approve", json!({"signer": "الأستاذ محمد بن يوسف"}));
+        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
+    }
 }
