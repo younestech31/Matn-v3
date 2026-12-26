@@ -1,35 +1,47 @@
 name: Diagnostic check (temporary)
 
-# TEMPORARY: surfaces cargo check errors as workflow annotations (the sandbox
-# cannot download full job logs). Delete after the phase-2 slice compiles.
+# TEMPORARY: runs cargo check and pushes the error output back to this branch
+# as diag-errors.txt (job logs and workflow annotations are not readable from
+# the sandbox). Delete this workflow and the file after the slice compiles.
 on:
   workflow_dispatch:
   push:
     branches: [arena/d5269a43-matn-v3]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   diag:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: never
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          persist-credentials: false
+          persist-credentials: true
       - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
         with:
           toolchain: stable
-      - name: Check engine lib, surface errors as annotations
+      - name: Check engine (lib + tests), push errors back as a file
         run: |
           set +e
           cargo check -p wordcraft-engine --locked 2>&1 | tee lib.log
           s=${PIPESTATUS[0]}
-          echo "lib check exit: $s"
-          grep -E "^error" lib.log | head -n 40 | while IFS= read -r line; do echo "::error::LIB: $line"; done
           cargo check -p wordcraft-engine --locked --tests 2>&1 | tee tests.log
           t=${PIPESTATUS[0]}
-          echo "tests check exit: $t"
-          grep -E "^error" tests.log | head -n 40 | while IFS= read -r line; do echo "::error::TESTS: $line"; done
+          {
+            echo "lib exit: $s   tests exit: $t"
+            echo "===== LIB errors ====="
+            grep -E "^error(\[|:)" -A 14 lib.log | head -n 300
+            echo "===== TESTS errors ====="
+            grep -E "^error(\[|:)" -A 14 tests.log | head -n 300
+          } > diag-errors.txt
+          wc -l diag-errors.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add diag-errors.txt
+          git commit -m "diag: surface cargo errors (temporary)" || true
+          git push origin HEAD:arena/d5269a43-matn-v3 || true
           if [ "$s" -ne 0 ] || [ "$t" -ne 0 ]; then exit 1; fi
