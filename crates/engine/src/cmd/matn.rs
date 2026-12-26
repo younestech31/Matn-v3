@@ -15,8 +15,10 @@
 //!   records signer/time/revision and the SHA-256 of the saved `.docx` bytes in custom
 //!   properties (`matn.state`, `matn.signer`, `matn.approved_at`, `matn.revision`,
 //!   `matn.sha256`), then freezes the document with the real Restrict Editing
-//!   (`review.restrict`, readOnly); `matn.verify` recomputes the hash with the stored
-//!   hash blanked on a clone, so it checks the frozen bytes byte-for-byte;
+//!   (`review.restrict`, readOnly); `matn.verify` recomputes the hash on a clone with
+//!   the stored hash blanked and the save stamps (core properties, zoom) normalized
+//!   away — `file.save` restamps them on every write, like Word — so the attestation
+//!   agrees in-session and after the approved file is saved and reopened;
 //! - `matn.newVersion` starts the next revision (the reference `-R2` step): it stops
 //!   the protection, clears the attestation and bumps `matn.revision`, keeping the
 //!   variable values for editing.
@@ -214,6 +216,23 @@ fn save_docx(doc: &Document) -> Result<Vec<u8>, CmdError> {
     crate::io::save_bytes_opts("contract.docx", doc, &crate::io::ExportOptions::default()).map_err(CmdError::Failed)
 }
 
+/// The approval digest: SHA-256 over the saved `.docx` bytes with the stored hash
+/// blanked and the save stamps normalized away. `file.save` restamps the core
+/// properties (modified/created/last modified by/revision) and the zoom on every
+/// write, as Word does; blanking them here — in the approval preimage and in every
+/// verification alike — is what lets `matn.verify` agree in-session and after the
+/// approved file is saved and reopened.
+fn attestation_digest(doc: &Document) -> Result<String, CmdError> {
+    let mut doc = doc.clone();
+    doc.set_custom_prop(SHA256_PROP, "");
+    doc.core.modified.clear();
+    doc.core.created.clear();
+    doc.core.last_modified_by.clear();
+    doc.core.revision = 0;
+    doc.settings.zoom = None;
+    Ok(sha256_hex(&save_docx(&doc)?))
+}
+
 /// `matn.approve`: the reference approval gate (no variable left at its placeholder, a
 /// non-empty body), then signer/time/revision + the SHA-256 of the saved bytes into
 /// custom properties, then the real Restrict Editing freeze (readOnly, no password).
@@ -249,8 +268,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     s.doc.set_custom_prop(REVISION_PROP, &revision.to_string());
     s.doc.set_custom_prop(SIGNER_PROP, &signer);
     s.doc.set_custom_prop(APPROVED_AT_PROP, &approved_at);
-    s.doc.set_custom_prop(SHA256_PROP, "");
-    let hash = sha256_hex(&save_docx(&s.doc)?);
+    let hash = attestation_digest(&s.doc)?;
     s.doc.set_custom_prop(SHA256_PROP, &hash);
     Ok(json!({
         "state": "approved",
@@ -296,16 +314,15 @@ fn status(s: &mut Session, _v: &Value) -> CmdResult {
     }))
 }
 
-/// `matn.verify`: recompute the approval hash on a clone of the document with the
-/// stored hash blanked (how it was computed at approval) and compare.
+/// `matn.verify`: recompute the approval hash exactly as approval computed it
+/// (stored hash blanked, save stamps normalized — see [`attestation_digest`]) and
+/// compare.
 fn verify(s: &mut Session, _v: &Value) -> CmdResult {
     let stored = s.doc.custom_prop(SHA256_PROP).unwrap_or("").to_string();
     if stored.is_empty() {
         return Ok(json!({"valid": false, "reason": "not approved (no matn.sha256)"}));
     }
-    let mut doc = s.doc.clone();
-    doc.set_custom_prop(SHA256_PROP, "");
-    let computed = sha256_hex(&save_docx(&doc)?);
+    let computed = attestation_digest(&s.doc)?;
     Ok(json!({"valid": computed == stored, "stored": stored, "computed": computed}))
 }
 
@@ -648,5 +665,28 @@ mod tests {
         fill(&mut s, "num_acte", "2026/0124");
         run(&mut s, "matn.approve", json!({"signer": "الأستاذ محمد بن يوسف"}));
         assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
+        // The attestation must also survive a stamped save (`file.save` restamps
+        // the core properties on every write) and a reopen.
+        s.stamp_save();
+        let bytes = save_docx(&s.doc).expect("save stamped acte");
+        let doc = crate::io::open_bytes("acte.docx", &bytes).expect("reopen stamped acte");
+        let mut s = Session::new(doc);
+        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
+    }
+
+    /// `file.save` stamps core properties/zoom on every write (like Word); the
+    /// approval digest normalizes those stamps away, so verification agrees
+    /// after a stamped save and a reopen — and tampering is still caught there.
+    #[test]
+    fn matn_verify_survives_save_stamps() {
+        let mut s = filled_form();
+        run(&mut s, "matn.approve", json!({"signer": TEST_SIGNER}));
+        s.stamp_save();
+        let bytes = save_docx(&s.doc).expect("save stamped form");
+        let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen stamped form");
+        let mut s = Session::new(doc);
+        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], true);
+        s.doc.set_custom_prop(VARS_PROP, "{}");
+        assert_eq!(run(&mut s, "matn.verify", json!({}))["valid"], false);
     }
 }
