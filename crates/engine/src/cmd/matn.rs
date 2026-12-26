@@ -1333,6 +1333,201 @@ mod tests {
         s.doc.control_ranges(StoryRef::Body).into_iter().all(|r| !r.control.showing_placeholder)
     }
 
+    /// YOU-209: if the SQLite record cannot be written after the document bytes
+    /// exist, no final approved-labelled file may be exposed \u2014 only the pending
+    /// file beside it \u2014 and the session must not be left stamped approved.
+    #[test]
+    fn approve_db_failure_leaves_no_final_file() {
+        let dir = tmp_dir("approve-db-fail");
+        let office = dir.join("office.sqlite3");
+        let mut s1 = filled_form();
+        let ap = approve_form(&mut s1, &dir);
+        let contract_id = ap["contractId"].as_str().unwrap().to_string();
+
+        // A second approval of the same contract+revision must fail on the
+        // UNIQUE(contract_id, revision) record \u2014 after its bytes are written.
+        let mut s2 = filled_form();
+        let second = dir.join("second.docx");
+        let pending = dir.join("second.pending.docx");
+        let err = s2
+            .run(
+                "matn.approve",
+                &json!({
+                    "signer": TEST_SIGNER,
+                    "office": office,
+                    "path": second,
+                    "contractId": contract_id,
+                    "type": "acte",
+                    "value": "5888.64",
+                    "parties": [{"name": TEST_NAME, "role": "\u0637\u0631\u0641 \u0623\u0648\u0644"}],
+                }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("second.pending.docx"), "err names the pending file: {err}");
+        assert!(!second.exists(), "no final approved-labelled file without a record");
+        assert!(pending.is_file(), "the pending file is kept for recovery");
+        // The session is not left stamped approved/frozen by the failed attempt.
+        assert_eq!(run(&mut s2, "matn.status", json!({}))["state"], "drafted");
+        assert!(s2.doc.settings.protection.is_none());
+        // The first approval still verifies.
+        assert_eq!(run(&mut s1, "matn.verify", json!({"office": office}))["valid"], true);
+    }
+
+    /// YOU-209: a DOCX write failure leaves no approval record behind.
+    #[test]
+    fn approve_write_failure_leaves_no_approval_row() {
+        let dir = tmp_dir("approve-write-fail");
+        let office = dir.join("office.sqlite3");
+        // The approved path is an existing directory: writing it must fail.
+        let target = dir.join("blocked.docx");
+        std::fs::create_dir(&target).unwrap();
+        let mut s = filled_form();
+        let err = s
+            .run(
+                "matn.approve",
+                &json!({
+                    "signer": TEST_SIGNER,
+                    "office": office,
+                    "path": target,
+                    "type": "acte",
+                    "value": "5888.64",
+                    "parties": [{"name": TEST_NAME, "role": "\u0637\u0631\u0641 \u0623\u0648\u0644"}],
+                }),
+            )
+            .unwrap_err();
+        assert!(!err.to_string().trim().is_empty(), "err: {err}");
+        // No approval record may exist for the contract the attempt created.
+        let db = office::Office::open_existing(&office).expect("office db");
+        let contracts = db.contracts().expect("contracts");
+        assert_eq!(contracts.len(), 1);
+        assert!(db.approvals(contracts[0].id).expect("approvals").is_empty(), "no approval row after a write failure");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
+        assert!(s.doc.settings.protection.is_none());
+    }
+
+    /// YOU-209 happy path: the pending file is promoted and removed; the hash
+    /// matches the final bytes on disk.
+    #[test]
+    fn approve_promotes_pending_file() {
+        let dir = tmp_dir("approve-promote");
+        let mut s = filled_form();
+        let ap = approve_form(&mut s, &dir);
+        let docx = dir.join("contract.docx");
+        assert!(docx.is_file());
+        assert!(!dir.join("contract.pending.docx").exists(), "pending file must not survive a successful approval");
+        let bytes = std::fs::read(&docx).unwrap();
+        assert_eq!(sha256_hex(&bytes), ap["sha256"].as_str().unwrap());
+    }
+
+    /// YOU-211: newVersion refuses any existing file at the chosen R2 path.
+    #[test]
+    fn new_version_refuses_existing_target() {
+        let dir = tmp_dir("newver-exists");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let r1 = std::fs::read(dir.join("contract.docx")).unwrap();
+        let occupied = dir.join("occupied.docx");
+        std::fs::write(&occupied, b"keep me").unwrap();
+        let err = s.run("matn.newVersion", &json!({"office": office, "path": occupied})).unwrap_err();
+        assert!(err.to_string().contains("occupied.docx"), "err: {err}");
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"keep me", "existing file must not be overwritten");
+        assert_eq!(std::fs::read(dir.join("contract.docx")).unwrap(), r1, "R1 unchanged");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "approved");
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], true);
+    }
+
+    /// YOU-211: when the office-linked database cannot be updated, newVersion
+    /// fails loudly and changes nothing: session, R1 file, no orphan R2 file.
+    #[test]
+    fn new_version_db_failure_keeps_session_and_r1() {
+        let dir = tmp_dir("newver-db-fail");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let r1_path = dir.join("contract.docx");
+        let r1 = std::fs::read(&r1_path).unwrap();
+        // Sabotage the sidecar: a directory where the database file was.
+        std::fs::rename(&office, dir.join("office-backup.sqlite3")).unwrap();
+        std::fs::create_dir(&office).unwrap();
+        let r2 = dir.join("contract-R2.docx");
+        let err = s.run("matn.newVersion", &json!({"office": office, "path": r2})).unwrap_err();
+        assert!(err.to_string().contains("office"), "err explains the office failure: {err}");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "approved");
+        assert!(!r2.exists(), "no orphan R2 file left behind");
+        assert_eq!(std::fs::read(&r1_path).unwrap(), r1, "R1 bytes unchanged");
+    }
+
+    /// YOU-211 happy path: the office row moves to DRAFTED with a new_revision
+    /// audit event, and R1 still verifies.
+    #[test]
+    fn new_version_records_drafted_and_audit_event() {
+        let dir = tmp_dir("newver-audit");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        let ap = approve_form(&mut s, &dir);
+        let r2 = dir.join("contract-R2.docx");
+        run(&mut s, "matn.newVersion", &json!({"office": office, "path": r2}));
+        let db = office::Office::open_existing(&office).expect("office db");
+        let contract = db.find_contract(ap["contractId"].as_str().unwrap()).expect("find").expect("contract");
+        assert_eq!(contract.state, "DRAFTED");
+        let trail = db.audit_trail(contract.id, 50).expect("audit trail");
+        assert!(trail.iter().any(|r| r.event == "new_revision"), "audit trail must record new_revision");
+        assert_eq!(
+            run(&mut s, "matn.verify", json!({"office": office, "revision": 1, "path": dir.join("contract.docx")}))["valid"],
+            true
+        );
+    }
+
+    /// Manifest gate: a control the manifest does not declare refuses approval
+    /// (template/document mismatch), instead of being silently ignored.
+    #[test]
+    fn approve_manifest_rejects_undeclared_control() {
+        let dir = tmp_dir("manifest-extra");
+        let mut s = filled_form();
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": " extra: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "extra"}));
+        run(&mut s, "matn.fill", json!({"tag": "extra", "value": "undeclared"}));
+        let manifest = json!({
+            "key": "t",
+            "variables": [
+                {"tag": "amount", "kind": "amount", "mandatory": true},
+                {"tag": "name", "kind": "text", "mandatory": true},
+                {"tag": "date", "kind": "date", "mandatory": true},
+            ],
+        });
+        let err = s
+            .run(
+                "matn.approve",
+                &json!({
+                    "signer": TEST_SIGNER,
+                    "office": dir.join("office.sqlite3"),
+                    "path": dir.join("c.docx"),
+                    "manifest": manifest,
+                }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("extra"), "err names the undeclared control: {err}");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
+    }
+
+    #[test]
+    fn matn_set_amount_repeats_tag() {
+        let mut s = Session::new(Document::new());
+        run(&mut s, "text.insert", json!({"text": "a: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "amount"}));
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": " b: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "amount"}));
+        run(&mut s, "caret.docEnd", json!({}));
+        let r = run(&mut s, "matn.setAmount", json!({"tag": "amount", "value": "5888.64"}));
+        assert_eq!(r["filled"], 2);
+        assert_eq!(body_text(&s).matches(AMOUNT_WORDS).count(), 2);
+        let st = run(&mut s, "matn.status", json!({}));
+        assert_eq!(st["variables"]["amount"]["source"], "5888.64");
+    }
+
     #[test]
     fn matn_set_amount_kinds_and_errors() {
         let mut s = session_with_form();
