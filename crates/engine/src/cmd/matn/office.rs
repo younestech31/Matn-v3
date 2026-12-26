@@ -144,11 +144,8 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if let Some(parent) = path.parent()
-                && !parent.as_os_str().is_empty()
-            {
-                std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-            }
+            // The parent directory must exist (the file-access gateway owns directory
+            // creation); rusqlite's error names the path when it does not.
             let conn = Connection::open(path).map_err(err)?;
             let office = Office { conn };
             office.migrate()?;

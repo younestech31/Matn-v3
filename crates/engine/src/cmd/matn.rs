@@ -39,7 +39,7 @@ pub mod letters;
 pub mod office;
 
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use wordcraft_doc::control::{ControlLock, ControlRange};
@@ -374,26 +374,36 @@ fn save_docx(doc: &Document) -> Result<Vec<u8>, CmdError> {
     crate::io::save_bytes_opts("contract.docx", doc, &crate::io::ExportOptions::default()).map_err(CmdError::Failed)
 }
 
-/// Where the office sidecar lives for this session: the `office` param, then
-/// `MATN_OFFICE_PATH`, then beside the document (`contract.matn.sqlite3`), then
-/// a fixed name in the working directory.
-fn office_path(s: &Session, v: &Value) -> PathBuf {
+/// Where the office sidecar lives for this session, when it can be known
+/// without inventing a location: the `office` param, then `MATN_OFFICE_PATH`,
+/// then beside the document (`contract.matn.sqlite3`). Never a working-directory
+/// default: a query command must not create a database as a side effect.
+fn office_path_opt(s: &Session, v: &Value) -> Option<PathBuf> {
     if let Some(p) = p::str(v, "office")
         && !p.trim().is_empty()
     {
-        return PathBuf::from(p);
+        return Some(PathBuf::from(p));
     }
     if let Ok(p) = std::env::var("MATN_OFFICE_PATH")
         && !p.trim().is_empty()
     {
-        return PathBuf::from(p);
+        return Some(PathBuf::from(p));
     }
-    if let Some(doc_path) = &s.path {
-        let mut beside = doc_path.clone();
-        beside.set_extension("matn.sqlite3");
-        return beside;
-    }
-    PathBuf::from("matn-office.sqlite3")
+    s.path.as_ref().map(|doc_path| office_beside(doc_path))
+}
+
+/// The sidecar path beside a document file (`acte.docx` → `acte.matn.sqlite3`).
+fn office_beside(file: &Path) -> PathBuf {
+    let mut beside = file.to_path_buf();
+    beside.set_extension("matn.sqlite3");
+    beside
+}
+
+/// The office path when the command must open (and possibly create) the sidecar.
+fn office_required(s: &Session, v: &Value, what: &str) -> Result<PathBuf, CmdError> {
+    office_path_opt(s, v).ok_or_else(|| {
+        CmdError::Params(format!("{what}: no office database configured (pass `office`, set MATN_OFFICE_PATH, or open the document from a file)"))
+    })
 }
 
 fn parse_parties(v: &Value) -> Vec<(String, String)> {
@@ -507,7 +517,9 @@ fn parse_manifest(value: &Value) -> Result<Manifest, CmdError> {
 /// `None` when neither is given (the synthetic-document fallback gate).
 fn load_manifest(v: &Value) -> Result<Option<Manifest>, CmdError> {
     if let Some(path) = p::str(v, "manifestPath") {
-        let text = std::fs::read_to_string(path).map_err(|e| CmdError::Failed(format!("matn.approve: cannot read manifest {path:?}: {e}")))?;
+        let text = crate::io::read_file(path)
+            .and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()))
+            .map_err(|e| CmdError::Failed(format!("matn.approve: cannot read manifest {path:?}: {e}")))?;
         let value: Value = serde_json::from_str(&text).map_err(|e| CmdError::Failed(format!("matn.approve: manifest {path:?} is not JSON: {e}")))?;
         return parse_manifest(&value).map(Some);
     }
@@ -604,9 +616,19 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let ctype = p::str(v, "type").unwrap_or("").to_string();
     let manifest_type = manifest.as_ref().map(|m| m.key.clone()).unwrap_or_default();
 
+    // The approved file's path: the fingerprint is recorded over its final bytes.
+    let target = p::str(v, "path").map(PathBuf::from).or_else(|| s.path.clone());
+    let Some(target) = target else {
+        return Err(CmdError::Params(
+            "matn.approve: `path` (or a document file already open) is required: the fingerprint is recorded over the final saved bytes".into(),
+        ));
+    };
+
     // The office record first: a contract must exist before its approval can be
     // recorded, and opening the database must not leave a half-frozen document.
-    let mut db = office::Office::open(&office_path(s, v)).map_err(CmdError::Failed)?;
+    // The sidecar defaults beside the approved file, never in the working directory.
+    let db_path = office_path_opt(s, v).unwrap_or_else(|| office_beside(&target));
+    let mut db = office::Office::open(&db_path).map_err(CmdError::Failed)?;
     let ref_key = p::str(v, "contractId").map(str::to_string).or_else(|| s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string));
     let contract = match &ref_key {
         Some(key) => match db.find_contract(key).map_err(CmdError::Failed)? {
@@ -636,14 +658,8 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     // through `file.save` itself (as a copy, so nothing is adopted yet), then
     // hash exactly what is on disk. A later save of the frozen document writes
     // the same bytes, because an approved document is never restamped.
-    let target = p::str(v, "path").map(PathBuf::from).or_else(|| s.path.clone());
-    let Some(target) = target else {
-        return Err(CmdError::Params(
-            "matn.approve: `path` (or a document file already open) is required: the fingerprint is recorded over the final saved bytes".into(),
-        ));
-    };
     s.run("file.save", &json!({"path": target.to_string_lossy(), "copy": true}))?;
-    let bytes = std::fs::read(&target).map_err(|e| CmdError::Failed(format!("{}: {e}", target.display())))?;
+    let bytes = crate::io::read_file(&target.to_string_lossy()).map_err(|e| CmdError::Failed(format!("{}: {e}", target.display())))?;
     let (file_path, hash) = (target.to_string_lossy().into_owned(), sha256_hex(&bytes));
     let approval = db.record_approval(contract.id, revision, &number, &hash, &file_path, &signer, &now).map_err(CmdError::Failed)?;
     s.path = Some(target.clone());
@@ -704,8 +720,9 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
     }
     // The office follows the reference side hop APPROVED/INDEXED → DRAFTED for a
     // new revision (best effort: the sidecar may not exist for this contract).
-    if let (Some(reference), Ok(mut db)) =
-        (s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string), office::Office::open_existing(&office_path(s, v)))
+    if let Some(reference) = s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string)
+        && let Some(db_path) = office_path_opt(s, v)
+        && let Ok(mut db) = office::Office::open_existing(&db_path)
         && let Ok(Some(contract)) = db.find_contract(&reference)
     {
         let _ = db.transition(contract.id, "DRAFTED", false, None, &now_iso());
@@ -773,7 +790,8 @@ fn status(s: &mut Session, v: &Value) -> CmdResult {
     });
     // The approval record, when the sidecar exists for this contract.
     if let Some(reference) = s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string)
-        && let Ok(db) = office::Office::open_existing(&office_path(s, v))
+        && let Some(db_path) = office_path_opt(s, v)
+        && let Ok(db) = office::Office::open_existing(&db_path)
         && let Ok(Some(contract)) = db.find_contract(&reference)
         && let Ok(Some(approval)) = db.latest_approval(contract.id)
     {
@@ -795,7 +813,7 @@ fn status(s: &mut Session, v: &Value) -> CmdResult {
 /// when no file can be read.
 fn file_matches(path: Option<&PathBuf>, sha256: &str) -> Option<bool> {
     let path = path?;
-    let bytes = std::fs::read(path).ok()?;
+    let bytes = crate::io::read_file(&path.to_string_lossy()).ok()?;
     Some(sha256_hex(&bytes) == sha256)
 }
 
@@ -808,7 +826,9 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
         return Ok(json!({"valid": false, "reason": "not approved (no matn.contract_id)"}));
     };
     let revision = v.get("revision").and_then(Value::as_i64).unwrap_or_else(|| revision_of(s));
-    let db_path = office_path(s, v);
+    let Some(db_path) = office_path_opt(s, v) else {
+        return Ok(json!({"valid": false, "reason": "no office database configured", "contractId": reference, "revision": revision}));
+    };
     let db = match office::Office::open_existing(&db_path) {
         Ok(db) => db,
         Err(e) => return Ok(json!({"valid": false, "reason": e, "contractId": reference, "revision": revision})),
@@ -834,7 +854,7 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
     };
     let path = p::str(v, "path").map(PathBuf::from).or_else(|| s.path.clone()).filter(|p| !p.as_os_str().is_empty());
     let computed = match &path {
-        Some(p) => match std::fs::read(p) {
+        Some(p) => match crate::io::read_file(&p.to_string_lossy()) {
             Ok(bytes) => Some(sha256_hex(&bytes)),
             Err(e) => {
                 return Ok(json!({
@@ -862,7 +882,7 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
 /// `matn.contract`: deposit a new contract in the office sidecar (state
 /// `DEPOSIT`), with its type, authorized value and parties when given.
 fn contract_create(s: &mut Session, v: &Value) -> CmdResult {
-    let mut db = office::Office::open(&office_path(s, v)).map_err(CmdError::Failed)?;
+    let mut db = office::Office::open(&office_required(s, v, "matn.contract")?).map_err(CmdError::Failed)?;
     let ctype = p::str(v, "type").unwrap_or("");
     let value_cents = value_cents_param(v)?;
     let parties = parse_parties(v);
@@ -882,7 +902,7 @@ fn transition(s: &mut Session, v: &Value) -> CmdResult {
         _ => return Err(CmdError::Params("`contractId` (string) is required".into())),
     };
     let to = p::req_str(v, "to")?;
-    let mut db = office::Office::open(&office_path(s, v)).map_err(CmdError::Failed)?;
+    let mut db = office::Office::open(&office_required(s, v, "matn.transition")?).map_err(CmdError::Failed)?;
     let contract =
         db.find_contract(&key).map_err(CmdError::Failed)?.ok_or_else(|| CmdError::Failed(format!("matn.transition: unknown contract {key:?}")))?;
     db.update_terms(contract.id, p::str(v, "type").unwrap_or(""), value_cents_param(v)?, &now_iso()).map_err(CmdError::Failed)?;
@@ -917,7 +937,7 @@ fn transition(s: &mut Session, v: &Value) -> CmdResult {
 /// `matn.officeStatus`: a contract with its parties, approvals and audit trail,
 /// or every contract in the sidecar.
 fn office_status(s: &mut Session, v: &Value) -> CmdResult {
-    let db = office::Office::open_existing(&office_path(s, v)).map_err(CmdError::Failed)?;
+    let db = office::Office::open_existing(&office_required(s, v, "matn.officeStatus")?).map_err(CmdError::Failed)?;
     let key_param = match v.get("contractId") {
         Some(Value::String(x)) => Some(x.clone()),
         Some(Value::Number(n)) => Some(n.to_string()),
