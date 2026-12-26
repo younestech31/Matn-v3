@@ -1334,8 +1334,8 @@ mod tests {
     }
 
     /// YOU-209: if the SQLite record cannot be written after the document bytes
-    /// exist, no final approved-labelled file may be exposed \u2014 only the pending
-    /// file beside it \u2014 and the session must not be left stamped approved.
+    /// exist, no final approved-labelled file may be exposed — only the pending
+    /// file beside it — and the session must not be left stamped approved.
     #[test]
     fn approve_db_failure_leaves_no_final_file() {
         let dir = tmp_dir("approve-db-fail");
@@ -1345,7 +1345,7 @@ mod tests {
         let contract_id = ap["contractId"].as_str().unwrap().to_string();
 
         // A second approval of the same contract+revision must fail on the
-        // UNIQUE(contract_id, revision) record \u2014 after its bytes are written.
+        // UNIQUE(contract_id, revision) record — after its bytes are written.
         let mut s2 = filled_form();
         let second = dir.join("second.docx");
         let pending = dir.join("second.pending.docx");
@@ -1359,7 +1359,7 @@ mod tests {
                     "contractId": contract_id,
                     "type": "acte",
                     "value": "5888.64",
-                    "parties": [{"name": TEST_NAME, "role": "\u0637\u0631\u0641 \u0623\u0648\u0644"}],
+                    "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
                 }),
             )
             .unwrap_err();
@@ -1391,7 +1391,7 @@ mod tests {
                     "path": target,
                     "type": "acte",
                     "value": "5888.64",
-                    "parties": [{"name": TEST_NAME, "role": "\u0637\u0631\u0641 \u0623\u0648\u0644"}],
+                    "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
                 }),
             )
             .unwrap_err();
