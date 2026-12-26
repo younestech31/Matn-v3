@@ -293,6 +293,18 @@ impl NumFormat {
             NumFormat::ThaiCounting => "thaiCounting",
             NumFormat::BahtText => "bahtText",
             NumFormat::DollarText => "dollarText",
+            // WordCraft extensions (`\* MatnAmount`…): not OOXML ST_NumberFormat
+            // values, so they stay out of `ALL`/`from_ooxml`; the names only keep
+            // the mapping total.
+            NumFormat::ArabicAmount => "arabicAmount",
+            NumFormat::ArabicAmountGen => "arabicAmountGen",
+            NumFormat::ArabicArea => "arabicArea",
+            NumFormat::ArabicAreaGen => "arabicAreaGen",
+            NumFormat::ArabicCount => "arabicCount",
+            NumFormat::ArabicCountGen => "arabicCountGen",
+            NumFormat::ArabicYear => "arabicYear",
+            NumFormat::ArabicDate => "arabicDate",
+            NumFormat::ArabicDateGen => "arabicDateGen",
         }
     }
     /// The format an ST_NumberFormat value names; a value the format doesn't define is decimal

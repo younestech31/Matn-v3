@@ -412,9 +412,9 @@ mod tests {
     #[test]
     fn matn_tafqit_amount_genitive() {
         let nom = amount_value_words(2.0, false).unwrap();
-        let gen = amount_value_words(2.0, true).unwrap();
+        let genitive = amount_value_words(2.0, true).unwrap();
         assert_eq!(nom, "ديناران جزائريان (2 دج)");
-        assert_eq!(gen, "دينارين جزائريين (2 دج)");
+        assert_eq!(genitive, "دينارين جزائريين (2 دج)");
     }
 
     #[test]
