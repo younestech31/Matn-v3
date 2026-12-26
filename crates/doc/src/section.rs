@@ -113,6 +113,18 @@ pub enum NumFormat {
     ThaiCounting,
     BahtText,
     DollarText,
+    /// Arabic tafqit switches (`\* MatnAmount`…): the Algerian amount/area/count/year/
+    /// date in words with the digits, evaluated by `wordcraft-layout`'s `tafqit`
+    /// (see `crates/layout/src/fields.rs`); `format` itself never writes them.
+    ArabicAmount,
+    ArabicAmountGen,
+    ArabicArea,
+    ArabicAreaGen,
+    ArabicCount,
+    ArabicCountGen,
+    ArabicYear,
+    ArabicDate,
+    ArabicDateGen,
 }
 
 /// Chapter separator for page numbers (`w:chapSep`, ECMA-376 §17.18.12).
@@ -355,7 +367,16 @@ impl NumFormat {
             | NumFormat::ThaiLetters
             | NumFormat::ThaiCounting
             | NumFormat::BahtText
-            | NumFormat::DollarText => n.to_string(),
+            | NumFormat::DollarText
+            | NumFormat::ArabicAmount
+            | NumFormat::ArabicAmountGen
+            | NumFormat::ArabicArea
+            | NumFormat::ArabicAreaGen
+            | NumFormat::ArabicCount
+            | NumFormat::ArabicCountGen
+            | NumFormat::ArabicYear
+            | NumFormat::ArabicDate
+            | NumFormat::ArabicDateGen => n.to_string(),
         }
     }
 }

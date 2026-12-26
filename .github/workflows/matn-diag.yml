@@ -1,0 +1,68 @@
+name: Matn diag (temporary)
+
+# TEMPORARY (phase 2 closing): formats, checks and tests the Matn slice on
+# Windows and pushes fmt fixes, Cargo.lock and logs back to the branch.
+# Delete as soon as the phase-2 acceptance evidence is recorded in docs.
+on:
+  push:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: matn-diag-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  diag:
+    name: Diag (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 240
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: stable
+      - name: Format in place (pushed back below)
+        shell: bash
+        run: cargo fmt --all
+      - name: Check the engine and layout
+        shell: bash
+        run: cargo check -p wordcraft-layout -p wordcraft-engine
+      - name: Layout tafqit tests
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p matn-diag-logs
+          cargo test -p wordcraft-layout matn_tafqit 2>&1 | tee matn-diag-logs/layout-tafqit.log
+          echo "layout tafqit exit: ${PIPESTATUS[0]}" | tee -a matn-diag-logs/layout-tafqit.log
+      - name: Engine matn tests
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p matn-diag-logs
+          cargo test -p wordcraft-engine --lib matn 2>&1 | tee matn-diag-logs/engine-matn.log
+          echo "engine matn exit: ${PIPESTATUS[0]}" | tee -a matn-diag-logs/engine-matn.log
+          test "${PIPESTATUS[0]}" = "0"
+      - name: Push fmt fixes, lock and logs back
+        if: always()
+        shell: bash
+        run: |
+          set -uo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A Cargo.lock Cargo.toml crates apps docs matn-diag-logs
+          if git diff --cached --quiet; then
+            echo "nothing to push back"
+            exit 0
+          fi
+          git commit -m "ci(matn): diag fmt and logs [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}

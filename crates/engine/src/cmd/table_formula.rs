@@ -153,6 +153,33 @@ fn format_switches(switches: &str, value: f64, text: String) -> String {
             let text = wordcraft_layout::fields::dollar_text(value).unwrap_or(text);
             wordcraft_layout::fields::apply_case_switch(switches, text)
         }
+        // Arabic tafqit (Matn): the switch names the wording (`\* MatnAmount` writes the
+        // Algerian amount in words with the digits, `…Gen` the genitive forms); the value
+        // keeps its fractions, so these are written before the whole-number formats below.
+        Some(NumFormat::ArabicAmount | NumFormat::ArabicAmountGen) => {
+            let genitive = fmt == Some(NumFormat::ArabicAmountGen);
+            let text = wordcraft_layout::tafqit::amount_value_words(value, genitive).unwrap_or(text);
+            wordcraft_layout::fields::apply_case_switch(switches, text)
+        }
+        Some(NumFormat::ArabicArea | NumFormat::ArabicAreaGen) => {
+            let genitive = fmt == Some(NumFormat::ArabicAreaGen);
+            let text = wordcraft_layout::tafqit::area_value_words(value, genitive).unwrap_or(text);
+            wordcraft_layout::fields::apply_case_switch(switches, text)
+        }
+        Some(NumFormat::ArabicCount | NumFormat::ArabicCountGen) => {
+            let genitive = fmt == Some(NumFormat::ArabicCountGen);
+            let text = wordcraft_layout::tafqit::count_value_words(value, genitive).unwrap_or(text);
+            wordcraft_layout::fields::apply_case_switch(switches, text)
+        }
+        Some(NumFormat::ArabicYear) => {
+            let text = wordcraft_layout::tafqit::year_value_words(value).unwrap_or(text);
+            wordcraft_layout::fields::apply_case_switch(switches, text)
+        }
+        Some(NumFormat::ArabicDate | NumFormat::ArabicDateGen) => {
+            let genitive = fmt == Some(NumFormat::ArabicDateGen);
+            let text = wordcraft_layout::tafqit::date_value_words(value, genitive).unwrap_or(text);
+            wordcraft_layout::fields::apply_case_switch(switches, text)
+        }
         Some(fmt) if number_format_covers(fmt, value) => wordcraft_layout::fields::field_number(switches, fmt, value as u32),
         _ => wordcraft_layout::fields::apply_case_switch(switches, text),
     }

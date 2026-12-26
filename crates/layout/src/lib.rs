@@ -30,6 +30,7 @@ pub mod math;
 pub mod outline;
 pub mod para;
 pub mod styleref;
+pub mod tafqit;
 mod table;
 mod textbox;
 mod vertical;

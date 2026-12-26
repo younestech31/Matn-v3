@@ -10,16 +10,30 @@
 
 Matn-v3 forks WordCraft as the editor substrate; Matn features will bind to Word mechanisms inside the live Session.
 
-## الحالة الحالية — المرحلة 1 (bootstrap)
+## الحالة الحالية — المرحلة الثانية
 
-هذه المرحلة نظّفت المستودع وثبّتت خطّ أساس قابلًا للبناء على Windows فقط.
-لا توجد بعدها أيّ منطق مَتْن خاص (لا تفقيط عربي، لا دورة عقد، لا SQLite، لا أوامر `matn.*`).
+المرحلة الأولى (bootstrap) انتهت وأغلقت: المستودع نظيف وقابل للبناء على Windows فقط.
+المرحلة الثانية تحتوي شريحة تنفيذية فعلية داخل محرك WordCraft (لا محركًا موازيًا)،
+وتُغلق الآن على قالب رسمي واحد (`acte.docx`):
+
+- أوامر `matn.*` مسجّلة في سجل الأوامر الأصلي تعمل على Content Controls وحقول
+  التفقيط داخل الـ Session الحي (`matn.fill`، `matn.setAmount`، `matn.approve`،
+  `matn.verify`، `matn.newVersion`، `matn.status`).
+- التفقيط العربي جزء من مسار تقييم الحقول الأصلي (`\* MatnAmount`… عبر
+  `references.updateFields`)، وقيمة المتغير النصية العادية مصدرها محتوى عنصر التحكم نفسه.
+- اعتماد العقد يُجمّده داخل `Session::run` (لا فكّ تجميد إلا عبر `matn.newVersion`)،
+  وبصمته النهائية SHA-256 لبتات DOCX المحفوظة الخارجية في طبقة SQLite للمكتب.
+- القالب الرسمي `acte.docx` محوّل إلى `assets/templates/matn/acte.docx` مع manifest؛
+  الأصل وبصمته لم يُمسّا. بقية القوالب تُحوّل واحدًا واحدًا لاحقًا.
+
 انظر:
 
 - الأصل والترخيص: [docs/ORIGIN.md](docs/ORIGIN.md)
 - جرد ما حُذف وما بقي: [docs/inventory/bootstrap.md](docs/inventory/bootstrap.md)
 - خطة إعادة التسمية (غير منفّذة): [docs/inventory/rename-plan.md](docs/inventory/rename-plan.md)
 - خريطة آليات Word للمرحلة التالية: [docs/reverse-engineering/word-mechanisms-map.md](docs/reverse-engineering/word-mechanisms-map.md)
+- تقرير المرحلة الثانية (ما نُفّذ/ما لم يُختبر/ما بقي): [docs/reverse-engineering/phase-2-report.md](docs/reverse-engineering/phase-2-report.md)
+- قرارات التفقيط الحقلية والبصمة الخارجية وحارس الاعتماد: [docs/adr/0002-tafqit-fields-external-fingerprint.md](docs/adr/0002-tafqit-fields-external-fingerprint.md)
 - سياسة المزامنة مع upstream: [docs/upstream-sync.md](docs/upstream-sync.md)
 
 ## الأصل
