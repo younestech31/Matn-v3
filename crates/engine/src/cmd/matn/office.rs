@@ -404,7 +404,7 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let mut set = |column: &str, value: &str| -> Result<(), String> {
+            let set = |column: &str, value: &str| -> Result<(), String> {
                 if value.trim().is_empty() {
                     return Ok(());
                 }

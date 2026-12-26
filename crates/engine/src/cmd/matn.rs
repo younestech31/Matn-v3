@@ -134,7 +134,7 @@ fn content_base_props(s: &Session, r: &ControlRange) -> CharProps {
 }
 
 /// The body controls tagged `tag`; an error when there are none or any is locked.
-fn tagged_controls(s: &Session, tag: &str) -> Result<Vec<ControlRange>, CmdError> {
+fn tagged_controls(s: &mut Session, tag: &str) -> Result<Vec<ControlRange>, CmdError> {
     let ranges: Vec<ControlRange> = s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.tag == tag).collect();
     if ranges.is_empty() {
         return Err(CmdError::Failed(format!("matn: no content control with tag {tag:?} in the document body")));
@@ -861,7 +861,7 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
 
 /// `matn.contract`: deposit a new contract in the office sidecar (state
 /// `DEPOSIT`), with its type, authorized value and parties when given.
-fn contract_create(s: &Session, v: &Value) -> CmdResult {
+fn contract_create(s: &mut Session, v: &Value) -> CmdResult {
     let mut db = office::Office::open(&office_path(s, v)).map_err(CmdError::Failed)?;
     let ctype = p::str(v, "type").unwrap_or("");
     let value_cents = value_cents_param(v)?;
@@ -916,7 +916,7 @@ fn transition(s: &mut Session, v: &Value) -> CmdResult {
 
 /// `matn.officeStatus`: a contract with its parties, approvals and audit trail,
 /// or every contract in the sidecar.
-fn office_status(s: &Session, v: &Value) -> CmdResult {
+fn office_status(s: &mut Session, v: &Value) -> CmdResult {
     let db = office::Office::open_existing(&office_path(s, v)).map_err(CmdError::Failed)?;
     let key_param = match v.get("contractId") {
         Some(Value::String(x)) => Some(x.clone()),
