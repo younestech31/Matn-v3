@@ -484,6 +484,25 @@ fn bookmark_page_pos(doc: &wordcraft_doc::Document, name: &str, pos: Pos) -> Pos
 
 /// [`update_fields`], or with `all` the whole document: the body (with SEQ, citations and TOC) and
 /// every part story, wherever the caret is (what printing needs).
+/// Whether `instr` is a Matn tafqit formula field (`=5888.64 \* MatnAmount`…): the
+/// body formula fields [`update_fields_in`] re-evaluates outside any table.
+fn is_matn_tafqit_field(instr: &str) -> bool {
+    matches!(
+        wordcraft_layout::fields::format_switch(instr),
+        Some(
+            NumFormat::ArabicAmount
+                | NumFormat::ArabicAmountGen
+                | NumFormat::ArabicArea
+                | NumFormat::ArabicAreaGen
+                | NumFormat::ArabicCount
+                | NumFormat::ArabicCountGen
+                | NumFormat::ArabicYear
+                | NumFormat::ArabicDate
+                | NumFormat::ArabicDateGen
+        )
+    )
+}
+
 pub fn update_fields_in(s: &mut Session, all: bool) -> Result<(), CmdError> {
     let caret_story = s.sel.focus.story;
     let in_body = all || caret_story == StoryRef::Body;
@@ -535,6 +554,16 @@ pub fn update_fields_in(s: &mut Session, all: bool) -> Result<(), CmdError> {
                         Err(e) => format!("!{e}"),
                     };
                     updates.push((k, text));
+                } else if path.cell().is_none() && is_matn_tafqit_field(instr) {
+                    // A Matn tafqit field in the body (`=5888.64 \* MatnAmount` in a
+                    // contract variable): its value is the constant in its own code, so
+                    // it re-evaluates with no table around it. An error keeps the result
+                    // the field already shows.
+                    let empty = wordcraft_doc::Table::default();
+                    let default_lang = crate::cmd::default_lang(s);
+                    if let Ok(text) = evaluate_field_with_bookmarks(&empty, Some(&s.doc), default_lang.as_deref(), 0, 0, instr, &formula_bookmarks) {
+                        updates.push((k, text));
+                    }
                 }
                 continue;
             }

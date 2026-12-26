@@ -145,6 +145,18 @@ impl Session {
         if let Some(why) = (spec.enabled)(self) {
             return Err(CmdError::Disabled(format!("{id}: {why}")));
         }
+        // Matn approval is a Session-level invariant (ADR-0002 §3): an approved (frozen)
+        // document refuses every mutation except the internally authorized
+        // `matn.newVersion` — including undo/redo, whose specs are pure (so they never
+        // reach `check_before`) and must not become a bypass around the freeze. Pure
+        // reads, saving (an approved document is never restamped) and the Matn office
+        // commands stay available beside the frozen document.
+        if crate::cmd::protect::is_approved(&self.doc)
+            && id != "matn.newVersion"
+            && (spec.mutates || matches!(id, "edit.undo" | "edit.redo" | "edit.undoTo"))
+        {
+            return Err(CmdError::Disabled(format!("{id}: the document is approved (frozen): use matn.newVersion to start a new revision")));
+        }
         // Restrict Editing: refused outright, or allowed as long as it only edits the exceptions.
         let guard = if spec.mutates { crate::cmd::protect::check_before(self, id, params)? } else { false };
         // Quick Parts aren't part of the document, so a refused edit puts them back itself (the Spike).

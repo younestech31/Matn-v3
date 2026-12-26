@@ -23,9 +23,25 @@ Hard rules for this repository (these win over the inherited upstream text below
   reverse-engineering phase; inert `#[cfg(...)]` platform branches may stay.
 - **Names:** internal crates/binaries keep their `wordcraft-*` names for now
   (display-name rename is planned in `docs/inventory/rename-plan.md`, not done).
-- **Current phase: bootstrap.** Copy + cleanup + a Windows-buildable baseline
-  only. No Matn logic (no Arabic tafqit, no contract lifecycle/SQLite, no
-  `matn.*` commands, no official templates) until the next phase is ordered.
+- **Current phase: 2 (closing the MVP).** Phase 1 (bootstrap) is done. Phase 2
+  has a real implementation slice inside the engine: `matn.*` commands
+  (`crates/engine/src/cmd/matn.rs`, `matn/letters.rs`, `matn/office.rs`), Arabic
+  tafqit as native field format switches (`\* MatnAmount`… in
+  `crates/layout/src/tafqit.rs`, evaluated by the field evaluator), an approval
+  invariant in the Session run path, and one SQLite office side layer
+  (`matn/office.rs`). Rules that govern all Matn work:
+  1. The document/editing engine is WordCraft; there is no second editor.
+  2. `Session` is the only entry point for edits (`Session::run`).
+  3. `matn.*` commands are allowed as semantic commands coordinating WordCraft
+     mechanisms — never as independent engines.
+  4. No parallel editing/XML/field/layout/export engine may be created.
+  5. Document values have one truth and one authoritative source (control
+     content for text variables; the field instruction for tafqit variables).
+  6. Tafqit runs through the native field-evaluation path.
+  7. Only office data lives in SQLite; contract text never does.
+  8. Official templates never change without a documented conversion record
+     (new file + manifest; see `docs/reverse-engineering/template-migration.md`).
+  9. The product platform is Windows desktop only.
 
 Everything below the marker is the inherited WordCraft agent charter; it still
 applies except where this section or a "Matn-v3 bootstrap" note says otherwise

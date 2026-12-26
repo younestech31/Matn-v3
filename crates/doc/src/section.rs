@@ -113,6 +113,18 @@ pub enum NumFormat {
     ThaiCounting,
     BahtText,
     DollarText,
+    /// Arabic tafqit switches (`\* MatnAmount`…): the Algerian amount/area/count/year/
+    /// date in words with the digits, evaluated by `wordcraft-layout`'s `tafqit`
+    /// (see `crates/layout/src/fields.rs`); `format` itself never writes them.
+    ArabicAmount,
+    ArabicAmountGen,
+    ArabicArea,
+    ArabicAreaGen,
+    ArabicCount,
+    ArabicCountGen,
+    ArabicYear,
+    ArabicDate,
+    ArabicDateGen,
 }
 
 /// Chapter separator for page numbers (`w:chapSep`, ECMA-376 §17.18.12).
@@ -281,6 +293,18 @@ impl NumFormat {
             NumFormat::ThaiCounting => "thaiCounting",
             NumFormat::BahtText => "bahtText",
             NumFormat::DollarText => "dollarText",
+            // WordCraft extensions (`\* MatnAmount`…): not OOXML ST_NumberFormat
+            // values, so they stay out of `ALL`/`from_ooxml`; the names only keep
+            // the mapping total.
+            NumFormat::ArabicAmount => "arabicAmount",
+            NumFormat::ArabicAmountGen => "arabicAmountGen",
+            NumFormat::ArabicArea => "arabicArea",
+            NumFormat::ArabicAreaGen => "arabicAreaGen",
+            NumFormat::ArabicCount => "arabicCount",
+            NumFormat::ArabicCountGen => "arabicCountGen",
+            NumFormat::ArabicYear => "arabicYear",
+            NumFormat::ArabicDate => "arabicDate",
+            NumFormat::ArabicDateGen => "arabicDateGen",
         }
     }
     /// The format an ST_NumberFormat value names; a value the format doesn't define is decimal
@@ -355,7 +379,16 @@ impl NumFormat {
             | NumFormat::ThaiLetters
             | NumFormat::ThaiCounting
             | NumFormat::BahtText
-            | NumFormat::DollarText => n.to_string(),
+            | NumFormat::DollarText
+            | NumFormat::ArabicAmount
+            | NumFormat::ArabicAmountGen
+            | NumFormat::ArabicArea
+            | NumFormat::ArabicAreaGen
+            | NumFormat::ArabicCount
+            | NumFormat::ArabicCountGen
+            | NumFormat::ArabicYear
+            | NumFormat::ArabicDate
+            | NumFormat::ArabicDateGen => n.to_string(),
         }
     }
 }

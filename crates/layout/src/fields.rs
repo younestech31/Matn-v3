@@ -155,6 +155,17 @@ pub fn format_switch(instr: &str) -> Option<NumFormat> {
                 "Arabic" | "arabic" => NumFormat::Decimal,
                 "ArabicDash" | "arabicdash" | "ARABICDASH" => NumFormat::NumberInDash,
                 "DollarText" | "dollartext" | "DOLLARTEXT" => NumFormat::DollarText,
+                // Arabic tafqit (Matn): words with the digits, evaluated by the field
+                // evaluator (`crate::tafqit`); the Gen switches take the genitive forms.
+                v if v.eq_ignore_ascii_case("MatnAmount") => NumFormat::ArabicAmount,
+                v if v.eq_ignore_ascii_case("MatnAmountGen") => NumFormat::ArabicAmountGen,
+                v if v.eq_ignore_ascii_case("MatnArea") => NumFormat::ArabicArea,
+                v if v.eq_ignore_ascii_case("MatnAreaGen") => NumFormat::ArabicAreaGen,
+                v if v.eq_ignore_ascii_case("MatnCount") => NumFormat::ArabicCount,
+                v if v.eq_ignore_ascii_case("MatnCountGen") => NumFormat::ArabicCountGen,
+                v if v.eq_ignore_ascii_case("MatnYear") => NumFormat::ArabicYear,
+                v if v.eq_ignore_ascii_case("MatnDate") => NumFormat::ArabicDate,
+                v if v.eq_ignore_ascii_case("MatnDateGen") => NumFormat::ArabicDateGen,
                 "Hex" | "hex" | "HEX" => NumFormat::Hex,
                 // Chinese numerals: counting (一百零一), legal (壹佰零壹), digit by digit (一〇一).
                 v if v.eq_ignore_ascii_case("ChineseNum1") => NumFormat::ChineseCountingThousand,
@@ -260,6 +271,15 @@ pub fn field_number(instr: &str, fmt: NumFormat, n: u32) -> String {
         NumFormat::CardinalText | NumFormat::OrdinalText | NumFormat::DollarText if n > MAX_TEXT_NUMBER => n.to_string(),
         NumFormat::CardinalText | NumFormat::OrdinalText => fmt.format(n).to_lowercase(),
         NumFormat::DollarText => dollar_text(f64::from(n)).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicAmount => crate::tafqit::amount_value_words(f64::from(n), false).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicAmountGen => crate::tafqit::amount_value_words(f64::from(n), true).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicArea => crate::tafqit::area_value_words(f64::from(n), false).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicAreaGen => crate::tafqit::area_value_words(f64::from(n), true).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicCount => crate::tafqit::count_value_words(f64::from(n), false).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicCountGen => crate::tafqit::count_value_words(f64::from(n), true).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicYear => crate::tafqit::year_value_words(f64::from(n)).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicDate => crate::tafqit::date_value_words(f64::from(n), false).unwrap_or_else(|| n.to_string()),
+        NumFormat::ArabicDateGen => crate::tafqit::date_value_words(f64::from(n), true).unwrap_or_else(|| n.to_string()),
         NumFormat::Hex => format!("{n:X}"),
         _ => fmt.format(n),
     };

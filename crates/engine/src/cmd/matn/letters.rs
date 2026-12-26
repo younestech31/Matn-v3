@@ -9,12 +9,18 @@
 //!
 //! Amounts are handled as integer hundredths (cents) so no floating point is
 //! involved: `5888.64` is `588_864`.
+//!
+//! The wording itself lives in `wordcraft_layout::tafqit` — the field evaluator's
+//! linguistic core, reached from the `\* MatnAmount` format switches — and this
+//! module delegates to it, so a value set through `matn.setAmount` and the same
+//! field later re-evaluated by `references.updateFields` always agree. What stays
+//! here is the parsing/normalization of user input and the golden tests.
 
 /// The largest supported number (999 trillion), as in the reference.
-pub const MAX_NUMBER: i64 = 999_999_999_999_999;
+pub use wordcraft_layout::tafqit::MAX_NUMBER;
 
 /// The default legal currency of an Algerian notarial act.
-pub const DEFAULT_CURRENCY: &str = "دينار جزائري";
+pub const DEFAULT_CURRENCY: &str = wordcraft_layout::tafqit::DEFAULT_CURRENCY;
 
 const INVALID_NUMBER: &str = "ليست قيمة رقمية صالحة";
 const BAD_SEPARATORS: &str = "فواصل الرقم غير صالحة";
@@ -40,220 +46,6 @@ impl Case {
     pub fn is_gen(self) -> bool {
         self == Case::Gen
     }
-}
-
-fn ones_word(unit: i64) -> &'static str {
-    match unit {
-        0 => "صفر",
-        1 => "واحد",
-        2 => "اثنان",
-        3 => "ثلاثة",
-        4 => "أربعة",
-        5 => "خمسة",
-        6 => "ستة",
-        7 => "سبعة",
-        8 => "ثمانية",
-        9 => "تسعة",
-        _ => "",
-    }
-}
-
-fn teen_word(n: i64, genitive: bool) -> &'static str {
-    match n {
-        10 => "عشرة",
-        11 => "أحد عشر",
-        // Genitive: اثني عشر (dual oblique) instead of اثنا عشر.
-        12 if genitive => "اثني عشر",
-        12 => "اثنا عشر",
-        13 => "ثلاثة عشر",
-        14 => "أربعة عشر",
-        15 => "خمسة عشر",
-        16 => "ستة عشر",
-        17 => "سبعة عشر",
-        18 => "ثمانية عشر",
-        19 => "تسعة عشر",
-        _ => "",
-    }
-}
-
-fn tens_word(tens: i64) -> &'static str {
-    match tens {
-        20 => "عشرون",
-        30 => "ثلاثون",
-        40 => "أربعون",
-        50 => "خمسون",
-        60 => "ستون",
-        70 => "سبعون",
-        80 => "ثمانون",
-        90 => "تسعون",
-        _ => "",
-    }
-}
-
-fn hundreds_word(hundreds: i64) -> &'static str {
-    match hundreds {
-        100 => "مائة",
-        200 => "مائتان",
-        300 => "ثلاثمائة",
-        400 => "أربعمائة",
-        500 => "خمسمائة",
-        600 => "ستمائة",
-        700 => "سبعمائة",
-        800 => "ثمانمائة",
-        900 => "تسعمائة",
-        _ => "",
-    }
-}
-
-fn month_word(month: u32) -> &'static str {
-    match month {
-        1 => "جانفي",
-        2 => "فيفري",
-        3 => "مارس",
-        4 => "أفريل",
-        5 => "ماي",
-        6 => "جوان",
-        7 => "جويلية",
-        8 => "أوت",
-        9 => "سبتمبر",
-        10 => "أكتوبر",
-        11 => "نوفمبر",
-        12 => "ديسمبر",
-        _ => "",
-    }
-}
-
-fn day_ordinal(day: u32) -> &'static str {
-    match day {
-        1 => "الأول",
-        2 => "الثاني",
-        3 => "الثالث",
-        4 => "الرابع",
-        5 => "الخامس",
-        6 => "السادس",
-        7 => "السابع",
-        8 => "الثامن",
-        9 => "التاسع",
-        10 => "العاشر",
-        11 => "الحادي عشر",
-        12 => "الثاني عشر",
-        13 => "الثالث عشر",
-        14 => "الرابع عشر",
-        15 => "الخامس عشر",
-        16 => "السادس عشر",
-        17 => "السابع عشر",
-        18 => "الثامن عشر",
-        19 => "التاسع عشر",
-        20 => "العشرون",
-        21 => "الحادي والعشرون",
-        22 => "الثاني والعشرون",
-        23 => "الثالث والعشرون",
-        24 => "الرابع والعشرون",
-        25 => "الخامس والعشرون",
-        26 => "السادس والعشرون",
-        27 => "السابع والعشرون",
-        28 => "الثامن والعشرون",
-        29 => "التاسع والعشرون",
-        30 => "الثلاثون",
-        31 => "الحادي والثلاثون",
-        _ => "",
-    }
-}
-
-/// The word without its dual ending `ان`/`ون`, the stem the genitive `ين` attaches to
-/// (`تريليونان` → `تريليون`, `عشرون` → `عشر`).
-fn dual_stem(word: &str) -> String {
-    word.chars().take(word.chars().count().saturating_sub(2)).collect()
-}
-
-/// A number in 1..=999 in words (the reference `_under_1000`).
-fn under_1000(n: i64, genitive: bool) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    let hundreds = (n / 100) * 100;
-    if hundreds != 0 {
-        // Genitive dual: مائتين instead of مائتان.
-        parts.push(if hundreds == 200 && genitive { "مائتين".to_string() } else { hundreds_word(hundreds).to_string() });
-    }
-    let rest = n % 100;
-    if rest != 0 {
-        if (10..=19).contains(&rest) {
-            parts.push(teen_word(rest, genitive).to_string());
-        } else {
-            let unit = rest % 10;
-            let tens = (rest / 10) * 10;
-            let mut words: Vec<String> = Vec::new();
-            if unit != 0 {
-                // Genitive dual: اثنين instead of اثنان.
-                words.push(if unit == 2 && genitive { "اثنين".to_string() } else { ones_word(unit).to_string() });
-            }
-            if tens != 0 {
-                words.push(if genitive { dual_stem(tens_word(tens)) + "ين" } else { tens_word(tens).to_string() });
-            }
-            parts.push(words.join(" و"));
-        }
-    }
-    parts.join(" و")
-}
-
-/// A non-negative number up to [`MAX_NUMBER`] in words. Zero is `صفر`.
-fn words_u64(mut rest: u64, genitive: bool) -> String {
-    if rest == 0 {
-        return "صفر".to_string();
-    }
-    let mut chunks: Vec<String> = Vec::new();
-    for (scale, singular, dual, plural) in [
-        (1_000_000_000_000u64, "تريليون", "تريليونان", "تريليونات"),
-        (1_000_000_000u64, "مليار", "ملياران", "مليارات"),
-        (1_000_000u64, "مليون", "مليونان", "ملايين"),
-        (1_000u64, "ألف", "ألفان", "آلاف"),
-    ] {
-        let count = rest / scale;
-        rest %= scale;
-        if count == 1 {
-            chunks.push(singular.to_string());
-        } else if count == 2 {
-            // Genitive dual: تريليونين instead of تريليونان.
-            chunks.push(if genitive { dual_stem(dual) + "ين" } else { dual.to_string() });
-        } else if count != 0 {
-            let noun = if count <= 10 { plural } else { singular };
-            chunks.push(format!("{} {}", under_1000(count as i64, genitive), noun));
-        }
-    }
-    if rest != 0 {
-        chunks.push(under_1000(rest as i64, genitive));
-    }
-    chunks.join(" و")
-}
-
-/// An integer with thousands separators and no padding (`120525`, `-5`).
-fn fmt_int_commas(n: i64) -> String {
-    let digits = n.unsigned_abs().to_string();
-    let bytes = digits.as_bytes();
-    let mut out = String::new();
-    if n < 0 {
-        out.push('-');
-    }
-    for (i, b) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(*b as char);
-    }
-    out
-}
-
-/// Cardinal number to words, through 999 trillion. `with_numbers` appends the digits in
-/// parentheses (`مائة وخمسة وعشرون (125)`), as the reference does.
-pub fn number_to_words(n: i64, case: Case, with_numbers: bool) -> Result<String, String> {
-    if n.unsigned_abs() > MAX_NUMBER as u64 {
-        return Err("العدد يتجاوز الحد المدعوم للتفقيط".to_string());
-    }
-    let genitive = case.is_gen();
-    let mut text = if n < 0 { format!("سالب {}", words_u64(n.unsigned_abs(), genitive)) } else { words_u64(n as u64, genitive) };
-    if with_numbers {
-        text += &format!(" ({})", fmt_int_commas(n));
-    }
-    Ok(text)
 }
 
 fn normalize_digit_char(c: char) -> char {
@@ -372,80 +164,44 @@ pub fn canonical_amount(cents: i64) -> String {
     format!("{}.{:02}", cents / 100, cents.rem_euclid(100))
 }
 
-/// `5,888.64`, `2,000,000`, `1.5` — the reference `_fmt_amount` (trailing zeros stripped).
-fn fmt_amount(cents: i64) -> String {
-    let mut s = format!("{}.{:02}", fmt_int_commas(cents / 100), cents.rem_euclid(100));
-    while s.ends_with('0') {
-        s.pop();
-    }
-    while s.ends_with('.') {
-        s.pop();
-    }
-    s
+/// Cardinal number to words, through 999 trillion, with the digits in parentheses
+/// when asked — delegated to [`wordcraft_layout::tafqit::number_words`].
+pub fn number_to_words(n: i64, case: Case, with_numbers: bool) -> Result<String, String> {
+    wordcraft_layout::tafqit::number_words(n, case.is_gen(), with_numbers)
 }
 
-/// `1` → `دينار جزائري واحد`, `2` → `ديناران جزائريان`, `3` → `ثلاثة دنانير جزائرية`,
-/// `11` → `أحد عشر دينار جزائري` — the reference `_currency_part`.
-fn currency_part(n: i64, singular: &str, dual: &str, plural: &str, case: Case, dual_genitive: Option<&str>) -> String {
-    if n == 1 {
-        return format!("{singular} واحد");
-    }
-    if n == 2 {
-        return if case.is_gen() { dual_genitive.unwrap_or(dual).to_string() } else { dual.to_string() };
-    }
-    let noun = if (3..=10).contains(&n) { plural } else { singular };
-    format!("{} {}", words_u64(n as u64, case.is_gen()), noun)
-}
-
-/// An amount in hundredths to words (plus digits when asked): the reference
-/// `amount_to_words` from an already-parsed value.
+/// An amount in hundredths to words (plus digits when asked), in `currency`:
+/// delegated to [`wordcraft_layout::tafqit::amount_words_cents`].
 pub fn amount_words_cents(cents: i64, currency: &str, case: Case, with_numbers: bool) -> String {
-    let dinars = cents / 100;
-    let rem = cents.rem_euclid(100);
-    let main = if currency == DEFAULT_CURRENCY {
-        currency_part(dinars, "دينار جزائري", "ديناران جزائريان", "دنانير جزائرية", case, Some("دينارين جزائريين"))
-    } else {
-        // Unknown currencies keep the historical customization API: number words + the
-        // currency name, no inferred grammatical forms.
-        format!("{} {}", words_u64(dinars as u64, case.is_gen()), currency)
-    };
-    let mut parts: Vec<String> = Vec::new();
-    if dinars != 0 || rem == 0 {
-        parts.push(main);
-    }
-    if rem != 0 {
-        parts.push(currency_part(rem, "سنتيم", "سنتيمان", "سنتيمات", case, Some("سنتيمين")));
-    }
-    let mut text = parts.join(" و");
-    if with_numbers {
-        let label = if currency == DEFAULT_CURRENCY { "دج" } else { currency };
-        text += &format!(" ({} {})", fmt_amount(cents), label);
-    }
-    text
+    wordcraft_layout::tafqit::amount_words_cents(cents, currency, case.is_gen(), with_numbers)
+}
+
+/// An area in hundredths to words (plus digits when asked): delegated to
+/// [`wordcraft_layout::tafqit::area_words_cents`].
+pub fn area_words_cents(cents: i64, case: Case, with_numbers: bool) -> String {
+    wordcraft_layout::tafqit::area_words_cents(cents, case.is_gen(), with_numbers)
+}
+
+/// A date in words (ordinal day, month, year), with the ISO date in parentheses
+/// when asked: delegated to [`wordcraft_layout::tafqit::date_words`].
+pub fn date_to_words(d: &Ymd, case: Case, with_numbers: bool) -> String {
+    wordcraft_layout::tafqit::date_words(d.year, d.month, d.day, case.is_gen(), with_numbers)
+}
+
+/// A date's year in words: delegated to [`wordcraft_layout::tafqit::year_words`].
+pub fn year_to_words(d: &Ymd, with_numbers: bool) -> String {
+    wordcraft_layout::tafqit::year_words(i64::from(d.year), with_numbers)
+}
+
+/// `الرابع مارس`: the ordinal day and the Algerian month name: delegated to
+/// [`wordcraft_layout::tafqit::day_month_words`].
+pub fn day_month_to_words(d: &Ymd) -> String {
+    wordcraft_layout::tafqit::day_month_words(d.month, d.day)
 }
 
 /// An amount to words: the reference `amount_to_words`.
 pub fn amount_to_words(value: &str, currency: &str, case: Case, with_numbers: bool) -> Result<String, String> {
     Ok(amount_words_cents(parse_amount_cents(value)?, currency, case, with_numbers))
-}
-
-/// An area in hundredths to words: square metres, with hundredths as square decimetres
-/// (1 m² = 100 dm²). The reference `area_to_words` from an already-parsed value.
-pub fn area_words_cents(cents: i64, case: Case, with_numbers: bool) -> String {
-    let metres = cents / 100;
-    let decimetres = cents.rem_euclid(100);
-    let mut parts: Vec<String> = Vec::new();
-    if metres != 0 || decimetres == 0 {
-        parts.push(currency_part(metres, "متر مربع", "متران مربعان", "أمتار مربعة", case, Some("مترين مربعين")));
-    }
-    if decimetres != 0 {
-        parts.push(currency_part(decimetres, "ديسيمتر مربع", "ديسيمتران مربعان", "ديسيمترات مربعة", case, Some("ديسيمترين مربعين")));
-    }
-    let mut text = parts.join(" و");
-    if with_numbers {
-        text += &format!(" ({} م²)", fmt_amount(cents));
-    }
-    text
 }
 
 /// An area to words: the reference `area_to_words`.
@@ -522,34 +278,6 @@ pub fn parse_date(raw: &str) -> Result<Ymd, String> {
 /// `2026-03-04` in ISO form.
 pub fn iso_date(d: &Ymd) -> String {
     format!("{:04}-{:02}-{:02}", d.year, d.month, d.day)
-}
-
-/// `2026-12-18` → `الثامن عشر ديسمبر عام ألفان وستة وعشرون` (the reference `date_to_words`
-/// with the ordinal day; `with_numbers` appends the ISO date in parentheses).
-pub fn date_to_words(d: &Ymd, case: Case, with_numbers: bool) -> String {
-    let mut day = day_ordinal(d.day).to_string();
-    if case.is_gen() {
-        day = day.replace("العشرون", "العشرين").replace("الثلاثون", "الثلاثين");
-    }
-    let mut text = format!("{} {} عام {}", day, month_word(d.month), words_u64(d.year as u64, case.is_gen()));
-    if with_numbers {
-        text += &format!(" ({})", iso_date(d));
-    }
-    text
-}
-
-/// A date's year in words: the reference `year_to_words`.
-pub fn year_to_words(d: &Ymd, with_numbers: bool) -> String {
-    let mut text = words_u64(d.year as u64, false);
-    if with_numbers {
-        text += &format!(" ({})", d.year);
-    }
-    text
-}
-
-/// `الرابع مارس`: the ordinal day and the Algerian month name.
-pub fn day_month_to_words(d: &Ymd) -> String {
-    format!("{} {}", day_ordinal(d.day), month_word(d.month))
 }
 
 fn fem_ordinal_unit(unit: i64) -> &'static str {

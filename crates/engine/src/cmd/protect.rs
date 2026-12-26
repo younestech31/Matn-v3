@@ -48,6 +48,16 @@ pub fn enforced(doc: &Document) -> bool {
     doc.settings.protection.is_some()
 }
 
+/// Is this a Matn-approved (frozen) document? The approval state is the
+/// document-linked `matn.state` custom property the Matn office layer writes at
+/// `matn.approve` (ADR-0002 §3). While approved, [`check_before`] refuses every
+/// mutating command except the internally authorized `matn.newVersion` — on every
+/// entry point (ribbon, CLI, MCP, control channel), because they all dispatch
+/// through [`crate::Session::run`].
+pub(crate) fn is_approved(doc: &Document) -> bool {
+    doc.custom_prop("matn.state") == Some("approved")
+}
+
 /// Is the document's editing restricted? The formatting-only protection stores the mode "none"
 /// (`w:documentProtection w:edit="none"` with `w:formatting="1"`), so it doesn't count here: it
 /// limits the styles, not the editing.
@@ -275,6 +285,9 @@ pub(crate) fn check_user_name(s: &Session) -> Result<(), CmdError> {
 /// document has one. (`file.versions` is a pure command, so `check_before` doesn't see it; the
 /// command checks this itself — see [`check_version_restore`].)
 pub(crate) fn check_version_restore(s: &Session) -> Result<(), CmdError> {
+    if is_approved(&s.doc) {
+        return Err(CmdError::Disabled("file.versions: the document is approved (frozen): use matn.newVersion to start a new revision".into()));
+    }
     if enforced(&s.doc) {
         return Err(CmdError::Disabled("file.versions: stop protection before restoring a version".into()));
     }
@@ -304,6 +317,11 @@ impl Facts {
 /// filled in. A document that is read only (or open to comments only) with no exception the
 /// author may edit takes no other edits at all.
 pub(crate) fn greyed_out(s: &Session, id: &str, facts: impl FnOnce() -> Facts) -> Option<&'static str> {
+    // An approved document greys every mutating command except matn.newVersion,
+    // undo/redo and Stop Protection included (the Session invariant, ADR-0002 §3).
+    if is_approved(&s.doc) {
+        return (id != "matn.newVersion").then_some("the document is approved (frozen)");
+    }
     let mode = s.doc.settings.protection.as_deref()?;
     if always_allowed(id, &Value::Null) {
         return None;
@@ -343,6 +361,15 @@ pub(crate) fn check_before(s: &Session, id: &str, params: &Value) -> Result<bool
     // Refuse before Session::run forces tracking on. An explicit original is checked after load.
     if id == "review.compare" && p::str(params, "original").is_none() {
         check_compare_original(&s.doc)?;
+    }
+    // Matn approval is a Session-level invariant (ADR-0002 §3): an approved document
+    // refuses every mutation — Restrict Editing stop, undo and redo included — except
+    // the internally authorized `matn.newVersion`, which works on a new copy and
+    // never touches the approved original. This precedes `always_allowed` and does
+    // not depend on the protection mode being present. Pure reads, saving and the
+    // Matn office commands are not mutating specs and never reach this check.
+    if is_approved(&s.doc) && id != "matn.newVersion" {
+        return Err(CmdError::Disabled(format!("{id}: the document is approved (frozen): use matn.newVersion to start a new revision")));
     }
     let Some(mode) = s.doc.settings.protection.as_deref() else { return Ok(false) };
     if always_allowed(id, params) {
