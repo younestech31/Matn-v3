@@ -71,21 +71,21 @@
 [1m[92m   Compiling[0m yoke v0.8.4
 [1m[92m   Compiling[0m foldhash v0.2.0
 [1m[92m   Compiling[0m writeable v0.6.4
+[1m[92m   Compiling[0m zerocopy v0.8.66
 [1m[92m   Compiling[0m smallvec v1.16.7
 [1m[92m   Compiling[0m zerovec v0.11.9
-[1m[92m   Compiling[0m zerocopy v0.8.66
 [1m[92m   Compiling[0m litemap v0.8.3
 [1m[92m   Compiling[0m cobs v0.3.0
 [1m[92m   Compiling[0m once_cell v1.21.4
 [1m[92m   Compiling[0m postcard v1.2.0
 [1m[92m   Compiling[0m hashbrown v0.17.2
 [1m[92m   Compiling[0m kurbo v0.13.2
-[1m[92m   Compiling[0m tinystr v0.8.5
-[1m[92m   Compiling[0m zerotrie v0.2.5
-[1m[92m   Compiling[0m icu_locale_core v2.3.0
-[1m[92m   Compiling[0m icu_provider v2.3.1
-[1m[92m   Compiling[0m half v2.7.1
 [1m[92m   Compiling[0m chrono v0.4.46
+[1m[92m   Compiling[0m tinystr v0.8.5
+[1m[92m   Compiling[0m icu_locale_core v2.3.0
+[1m[92m   Compiling[0m zerotrie v0.2.5
+[1m[92m   Compiling[0m half v2.7.1
+[1m[92m   Compiling[0m icu_provider v2.3.1
 [1m[92m   Compiling[0m zeroize v1.9.2
 [1m[92m   Compiling[0m serde_json v1.0.157
 [1m[92m   Compiling[0m tiff v0.11.3
@@ -95,26 +95,26 @@
 [1m[92m   Compiling[0m craft-xml v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
 [1m[92m   Compiling[0m font-types v0.12.7
 [1m[92m   Compiling[0m qoi v0.4.1
-[1m[92m   Compiling[0m image v0.25.10
 [1m[92m   Compiling[0m indexmap v2.15.0
+[1m[92m   Compiling[0m image v0.25.10
 [1m[92m   Compiling[0m hybrid-array v0.4.16
-[1m[92m   Compiling[0m crypto-common v0.1.7
 [1m[92m   Compiling[0m block-buffer v0.10.4
+[1m[92m   Compiling[0m crypto-common v0.1.7
 [1m[92m   Compiling[0m icu_collections v2.3.0
 [1m[92m   Compiling[0m digest v0.10.7
 [1m[92m   Compiling[0m crypto-common v0.2.2
 [1m[92m   Compiling[0m utf16_iter v1.1.0
 [1m[92m   Compiling[0m roxmltree v0.21.3
-[1m[92m   Compiling[0m cmov v0.5.4
 [1m[92m   Compiling[0m write16 v1.0.0
-[1m[92m   Compiling[0m icu_normalizer v2.3.0
+[1m[92m   Compiling[0m cmov v0.5.4
 [1m[92m   Compiling[0m ctutils v0.4.9
+[1m[92m   Compiling[0m icu_normalizer v2.3.0
 [1m[92m   Compiling[0m zip v9.10.1
 [1m[92m   Compiling[0m craft-math v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
 [1m[92m   Compiling[0m icu_properties v2.3.0
 [1m[92m   Compiling[0m block-buffer v0.12.3
-[1m[92m   Compiling[0m windows-strings v0.5.1
 [1m[92m   Compiling[0m windows-result v0.4.1
+[1m[92m   Compiling[0m windows-strings v0.5.1
 [1m[92m   Compiling[0m const-oid v0.10.3
 [1m[92m   Compiling[0m digest v0.11.3
 [1m[92m   Compiling[0m craft-wordmodel v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
@@ -134,17 +134,17 @@
 [1m[92m   Compiling[0m cipher v0.5.3
 [1m[92m   Compiling[0m idna_adapter v1.2.2
 [1m[92m   Compiling[0m craft-jpeg v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-[1m[92m   Compiling[0m bytes v1.12.2
 [1m[92m   Compiling[0m cpubits v0.1.1
+[1m[92m   Compiling[0m bytes v1.12.2
 [1m[92m   Compiling[0m craft-image-codecs v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
 [1m[92m   Compiling[0m aes v0.9.4
 [1m[92m   Compiling[0m windows-core v0.62.2
 [1m[92m   Compiling[0m idna v1.1.0
-[1m[92m   Compiling[0m libm v0.2.16
 [1m[92m   Compiling[0m getrandom v0.3.4
+[1m[92m   Compiling[0m libm v0.2.16
 [1m[92m   Compiling[0m form_urlencoded v1.2.3
-[1m[92m   Compiling[0m sha2 v0.11.3
 [1m[92m   Compiling[0m sha1 v0.11.0
+[1m[92m   Compiling[0m sha2 v0.11.3
 [1m[92m   Compiling[0m hmac v0.13.0
 [1m[92m   Compiling[0m linebender_resource_handle v0.1.1
 [1m[92m   Compiling[0m url v2.5.9
@@ -158,37 +158,194 @@
 [1m[92m   Compiling[0m read-fonts v0.39.2
 [1m[92m   Compiling[0m wordcraft-doc v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\doc)
 [1m[92m   Compiling[0m calendrical_calculations v0.2.4
-[1m[91merror[E0004][0m[1m[97m: non-exhaustive patterns: `NumFormat::ArabicAmount`, `NumFormat::ArabicAmountGen`, `NumFormat::ArabicArea` and 6 more not covered[0m
-   [1m[96m--> [0mcrates\doc\src\section.rs:233:15
-    [1m[96m|[0m
-[1m[96m233[0m [1m[96m|[0m         match self {
-    [1m[96m|[0m               [1m[91m^^^^[0m [1m[91mpatterns `NumFormat::ArabicAmount`, `NumFormat::ArabicAmountGen`, `NumFormat::ArabicArea` and 6 more not covered[0m
-    [1m[96m|[0m
-[1m[92mnote[0m: `NumFormat` defined here
-   [1m[96m--> [0mcrates\doc\src\section.rs:52:10
-    [1m[96m|[0m
-[1m[96m 52[0m [1m[96m|[0m pub enum NumFormat {
-    [1m[96m|[0m          [1m[92m^^^^^^^^^[0m
-[1m[96m...[0m
-[1m[96m119[0m [1m[96m|[0m     ArabicAmount,
-    [1m[96m|[0m     [1m[96m------------[0m [1m[96mnot covered[0m
-[1m[96m120[0m [1m[96m|[0m     ArabicAmountGen,
-    [1m[96m|[0m     [1m[96m---------------[0m [1m[96mnot covered[0m
-[1m[96m121[0m [1m[96m|[0m     ArabicArea,
-    [1m[96m|[0m     [1m[96m----------[0m [1m[96mnot covered[0m
-[1m[96m122[0m [1m[96m|[0m     ArabicAreaGen,
-    [1m[96m|[0m     [1m[96m-------------[0m [1m[96mnot covered[0m
-[1m[96m123[0m [1m[96m|[0m     ArabicCount,
-    [1m[96m|[0m     [1m[96m-----------[0m [1m[96mnot covered[0m
-    [1m[96m= [0m[1m[97mnote[0m: the matched value is of type `NumFormat`
-[1m[96mhelp[0m: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern as shown, or multiple match arms
-    [1m[96m|[0m
-[1m[96m295[0m [92m~ [0m            NumFormat::DollarText => "dollarText"[92m,[0m
-[1m[96m296[0m [92m~             _ => todo!()[0m,
-    [1m[96m|[0m
-
 [1m[92m   Compiling[0m windows-registry v0.6.1
-[1m[97mFor more information about this error, try `rustc --explain E0004`.[0m
 [1m[92m   Compiling[0m fixed_decimal v0.7.3
-[1m[91merror[0m: could not compile `wordcraft-doc` (lib) due to 1 previous error
-[1m[93mwarning[0m: build failed, waiting for other jobs to finish...
+[1m[92m   Compiling[0m windows-sys v0.61.2
+[1m[92m   Compiling[0m windows-threading v0.2.1
+[1m[92m   Compiling[0m windows-future v0.3.2
+[1m[92m   Compiling[0m icu_calendar v2.3.0
+[1m[92m   Compiling[0m craft-offcrypto v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m icu_locale_fallback_data v2.3.0
+[1m[92m   Compiling[0m windows-numerics v0.3.1
+[1m[92m   Compiling[0m windows-collections v0.3.2
+[1m[92m   Compiling[0m wuff v0.2.10
+[1m[92m   Compiling[0m chardetng v1.0.0
+[1m[92m   Compiling[0m read-fonts v0.46.0
+[1m[92m   Compiling[0m read-fonts v0.47.0
+[1m[92m   Compiling[0m rustls-pki-types v1.16.0
+[1m[92m   Compiling[0m color v0.3.3
+[1m[92m   Compiling[0m euclid v0.22.14
+[1m[92m   Compiling[0m getrandom v0.2.17
+[1m[92m   Compiling[0m untrusted v0.9.0
+[1m[92m   Compiling[0m ring v0.17.14
+[1m[92m   Compiling[0m guillotiere v0.7.0
+[1m[92m   Compiling[0m peniko v0.6.1
+[1m[92m   Compiling[0m harfrust v0.16.2
+[1m[92m   Compiling[0m skrifa v0.49.0
+[1m[92m   Compiling[0m craft-mime v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m windows v0.62.2
+[1m[92m   Compiling[0m icu_locale_fallback v2.3.0
+[1m[92m   Compiling[0m icu_time v2.3.0
+[1m[92m   Compiling[0m icu_decimal v2.3.0
+[1m[92m   Compiling[0m icu_plurals v2.3.0
+[1m[92m   Compiling[0m write-fonts v0.48.1
+[1m[92m   Compiling[0m skrifa v0.42.1
+[1m[92m   Compiling[0m craft-opc v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-drawingml v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m icu_pattern v0.5.1
+[1m[92m   Compiling[0m rustc-hash v2.1.5
+[1m[92m   Compiling[0m craft-sheet v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m ryu v1.0.23
+[1m[92m   Compiling[0m arrayref v0.3.9
+[1m[92m   Compiling[0m strict-num v0.1.1
+[1m[92m   Compiling[0m wordcraft-fonts v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\fonts)
+[1m[92m   Compiling[0m tiny-skia-path v0.12.0
+[1m[92m   Compiling[0m pdf-writer v0.15.0
+[1m[92m   Compiling[0m subsetter v0.2.6
+[1m[92m   Compiling[0m icu_datetime v2.3.0
+[1m[92m   Compiling[0m craft-proof v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m icu_provider_adapters v2.3.0
+[1m[92m   Compiling[0m ahash v0.8.17
+[1m[92m   Compiling[0m rustls-webpki v0.103.17
+[1m[92m   Compiling[0m vello_common v0.2.0
+[1m[92m   Compiling[0m httparse v1.10.1
+[1m[92m   Compiling[0m io-lifetimes v3.0.2
+[1m[92m   Compiling[0m io-lifetimes v2.0.4
+[1m[92m   Compiling[0m skrifa v0.44.0
+[1m[92m   Compiling[0m http v1.6.0
+[1m[92m   Compiling[0m read-fonts v0.43.3
+[1m[92m   Compiling[0m read-fonts v0.44.0
+[1m[92m   Compiling[0m crossbeam-channel v0.5.17
+[1m[92m   Compiling[0m icu_provider_blob v2.3.0
+[1m[92m   Compiling[0m float-cmp v0.9.0
+[1m[92m   Compiling[0m parlance v0.1.2
+[1m[92m   Compiling[0m bumpalo v3.20.4
+[1m[92m   Compiling[0m sys-locale v0.3.2
+[1m[92m   Compiling[0m xmp-writer v0.3.4
+[1m[92m   Compiling[0m siphasher v1.0.6
+[1m[92m   Compiling[0m web-time v1.1.0
+[1m[92m   Compiling[0m base64 v0.22.1
+[1m[92m   Compiling[0m memmap2 v0.9.12
+[1m[92m   Compiling[0m imagesize v0.14.0
+[1m[92m   Compiling[0m subtle v2.6.1
+[1m[92m   Compiling[0m rustls v0.23.49
+[1m[92m   Compiling[0m krilla v0.8.2 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m wordcraft-layout v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\layout)
+[1m[92m   Compiling[0m fontique v0.11.1
+[1m[92m   Compiling[0m craft-i18n v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m ordered-channel v1.2.0
+[1m[92m   Compiling[0m skrifa v0.47.0
+[1m[92m   Compiling[0m harfrust v0.13.3
+[1m[92m   Compiling[0m ureq-proto v0.7.2
+[1m[92m   Compiling[0m glifo v0.3.0
+[1m[92m   Compiling[0m fs-set-times v0.20.4
+[1m[92m   Compiling[0m io-extras v0.19.1
+[1m[92m   Compiling[0m hashbrown v0.14.5
+[1m[92m   Compiling[0m filetime v0.2.30
+[1m[92m   Compiling[0m craft-docx v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-font-os-windows v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-html v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m webpki-roots v1.0.12
+[1m[92m   Compiling[0m winapi-util v0.1.11
+[1m[92m   Compiling[0m craft-odf v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m md4 v0.11.0
+[1m[92m   Compiling[0m sha1 v0.10.7
+[1m[92m   Compiling[0m winx v0.36.5
+[1m[92m   Compiling[0m aho-corasick v1.1.5
+[1m[92m   Compiling[0m thread_local v1.1.10
+[1m[92m   Compiling[0m ambient-authority v0.0.2
+[1m[92m   Compiling[0m regex-syntax v0.8.12
+[1m[92m   Compiling[0m maybe-owned v0.3.4
+[1m[92m   Compiling[0m utf8-zero v0.8.1
+[1m[92m   Compiling[0m ipnet v2.12.3
+[1m[92m   Compiling[0m cap-primitives v4.0.3
+[1m[92m   Compiling[0m regex-automata v0.4.19
+[1m[92m   Compiling[0m ureq v3.5.2
+[1m[92m   Compiling[0m vello_cpu v0.2.0
+[1m[92m   Compiling[0m craft-ods v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-xls v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-doc-binary v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-atomic v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m wordcraft-docx v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\docx)
+[1m[92m   Compiling[0m craft-markdown v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-font-catalog v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m libsqlite3-sys v0.30.1
+[1m[92m   Compiling[0m hashlink v0.9.1
+[1m[92m   Compiling[0m tar v0.4.47
+[1m[92m   Compiling[0m craft-host v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-pdf v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-xlsx v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-latex v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-rtf v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-tracked v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m fallible-streaming-iterator v0.1.9
+[1m[92m   Compiling[0m fnv v1.0.7
+[1m[92m   Compiling[0m ruzstd v0.9.1
+[1m[92m   Compiling[0m uuid v1.30.0
+[1m[92m   Compiling[0m fallible-iterator v0.3.0
+[1m[92m   Compiling[0m rusqlite v0.32.1
+[1m[92m   Compiling[0m cfb v0.17.0
+[1m[92m   Compiling[0m craft-font-store v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m craft-keymap v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+[1m[92m   Compiling[0m wordcraft-formats v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\formats)
+[1m[92m   Compiling[0m wordcraft-pdf v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\pdf)
+[1m[92m   Compiling[0m wordcraft-docbin v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\docbin)
+[1m[92m   Compiling[0m wordcraft-render v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\render)
+[1m[92m   Compiling[0m regex v1.13.2
+[1m[92m   Compiling[0m winsafe v0.0.29
+[1m[92m   Compiling[0m wordcraft-engine v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\engine)
+[1m[91merror[E0308][0m[1m[97m: mismatched types[0m
+   [1m[96m--> [0mcrates\engine\src\cmd\matn.rs:82:73
+    [1m[96m|[0m
+[1m[96m 82[0m [1m[96m|[0m [1m[96m...[0m   CommandSpec::new("matn.contract", "Matn: Office Contract", LOC, contract_create).pure().params(r#"{"office"?: string, "ref"?:[1m[96m...[0m
+    [1m[96m|[0m       [1m[96m----------------[0m [1m[96marguments to this function are incorrect[0m       [1m[91m^^^^^^^^^^^^^^^[0m [1m[91mtypes differ in mutability[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: expected fn pointer `for<'a, 'b> fn(&'a [1m[35mmut [0mSession, &'b Value) -> Result<_, _>`
+                  found fn item `for<'a, 'b> fn(&'a Session, &'b Value) -> Result<_, _>[1m[35m {contract_create}[0m`
+[1m[92mnote[0m: associated function defined here
+   [1m[96m--> [0mcrates\engine\src\lib.rs:124:18
+    [1m[96m|[0m
+[1m[96m123[0m [1m[96m|[0m impl CommandSpec {
+[1m[96m124[0m [1m[96m|[0m     pub const fn new(id: &'static str, label: &'static str, location: &'static str, run: fn(&mut Session, &Value) -> CmdResult) -> [1m[96m...[0m
+    [1m[96m|[0m                  [1m[92m^^^[0m                                                                [1m[96m------------------------------------------[0m
+
+[1m[91merror[E0308][0m[1m[97m: mismatched types[0m
+   [1m[96m--> [0mcrates\engine\src\cmd\matn.rs:84:75
+    [1m[96m|[0m
+[1m[96m 84[0m [1m[96m|[0m [1m[96m...[0m   CommandSpec::new("matn.officeStatus", "Matn: Office Status", LOC, office_status).pure().params(r#"{"office"?: string, "contra[1m[96m...[0m
+    [1m[96m|[0m       [1m[96m----------------[0m [1m[96marguments to this function are incorrect[0m         [1m[91m^^^^^^^^^^^^^[0m [1m[91mtypes differ in mutability[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: expected fn pointer `for<'a, 'b> fn(&'a [1m[35mmut [0mSession, &'b Value) -> Result<_, _>`
+                  found fn item `for<'a, 'b> fn(&'a Session, &'b Value) -> Result<_, _>[1m[35m {office_status}[0m`
+[1m[92mnote[0m: associated function defined here
+   [1m[96m--> [0mcrates\engine\src\lib.rs:124:18
+    [1m[96m|[0m
+[1m[96m123[0m [1m[96m|[0m impl CommandSpec {
+[1m[96m124[0m [1m[96m|[0m     pub const fn new(id: &'static str, label: &'static str, location: &'static str, run: fn(&mut Session, &Value) -> CmdResult) -> [1m[96m...[0m
+    [1m[96m|[0m                  [1m[92m^^^[0m                                                                [1m[96m------------------------------------------[0m
+
+[1m[93mwarning[0m[1m[97m: variable does not need to be mutable[0m
+   [1m[96m--> [0mcrates\engine\src\cmd\matn\office.rs:407:21
+    [1m[96m|[0m
+[1m[96m407[0m [1m[96m|[0m             let mut set = |column: &str, value: &str| -> Result<(), String> {
+    [1m[96m|[0m                 [1m[96m----[0m[1m[93m^^^[0m
+    [1m[96m|[0m                 [1m[96m|[0m
+    [1m[96m|[0m                 [1m[96mhelp: remove this `mut`[0m
+    [1m[96m|[0m
+    [1m[96m= [0m[1m[97mnote[0m: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+[1m[91merror[E0594][0m[1m[97m: cannot assign to `s.status`, which is behind a `&` reference[0m
+   [1m[96m--> [0mcrates\engine\src\cmd\matn.rs:143:9
+    [1m[96m|[0m
+[1m[96m143[0m [1m[96m|[0m         s.status = CANT_EDIT.to_string();
+    [1m[96m|[0m         [1m[91m^^^^^^^^[0m [1m[91m`s` is a `&` reference, so it cannot be written to[0m
+    [1m[96m|[0m
+[1m[96mhelp[0m: consider changing this to be a mutable reference
+    [1m[96m|[0m
+[1m[96m137[0m [1m[96m| [0mfn tagged_controls(s: &[92mmut [0mSession, tag: &str) -> Result<Vec<ControlRange>, CmdError> {
+    [1m[96m|[0m                        [92m+++[0m
+
+[1m[97mSome errors have detailed explanations: E0308, E0594.[0m
+[1m[97mFor more information about an error, try `rustc --explain E0308`.[0m
+[1m[93mwarning[0m: `wordcraft-engine` (lib test) generated 1 warning
+[1m[91merror[0m: could not compile `wordcraft-engine` (lib test) due to 3 previous errors; 1 warning emitted

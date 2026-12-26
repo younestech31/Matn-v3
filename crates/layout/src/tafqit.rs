@@ -302,7 +302,6 @@ fn days_in_month(year: i32, month: u32) -> u32 {
     }
 }
 
-
 /// `2026-12-18` (nom) → `الثامن عشر ديسمبر عام ألفان وستة وعشرون`; `with_numbers`
 /// appends the ISO date in parentheses, as the reference `date_to_words` does.
 pub fn date_words(year: i32, month: u32, day: u32, genitive: bool, with_numbers: bool) -> String {
