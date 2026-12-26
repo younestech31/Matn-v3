@@ -1,0 +1,7 @@
+{
+  "file": "acte-revised.docx",
+  "commands": [
+    {"command": "matn.status"},
+    {"command": "matn.verify"}
+  ]
+}

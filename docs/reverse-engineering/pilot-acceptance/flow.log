@@ -1,0 +1,15 @@
+matn.status: {"approvedAt":null,"protection":null,"revision":1,"sha256":null,"signer":null,"state":"drafted","unfilled":["type_acte","date_acte","num_acte","office_name","office_addr","titre","clause","anne2lettre_acte","jourmois2lettre_acte","tasjil_acte"],"variables":{}}
+matn.fill: {"filled":1,"tag":"office_name","value":"الأستاذ محمد بن يوسف"}
+matn.fill: {"filled":1,"tag":"office_addr","value":"حي الاستقلال، الجزائر العاصمة"}
+matn.fill: {"filled":1,"tag":"type_acte","value":"عقد بيع عقار"}
+matn.fill: {"filled":1,"tag":"num_acte","value":"2026/0123"}
+matn.fill: {"filled":1,"tag":"date_acte","value":"2026/03/04"}
+matn.setAmount: {"display":"ألفان وستة وعشرون (2026)","filled":1,"kind":"year","stored":"2026","tag":"anne2lettre_acte"}
+matn.fill: {"filled":1,"tag":"jourmois2lettre_acte","value":"الرابع مارس (2026/03/04)"}
+matn.fill: {"filled":1,"tag":"tasjil_acte","value":"مسجل بالأستاذ محمد بن يوسف تحت رقم 2026/045"}
+matn.fill: {"filled":1,"tag":"titre","value":"البند الأول: التعريف بالأطراف"}
+matn.fill: {"filled":1,"tag":"clause","value":"حضر أمامنا الطرفان المذكوران أعلاه، وصرحا بقبول مضمون هذا العقد."}
+matn.status: {"approvedAt":null,"protection":null,"revision":1,"sha256":null,"signer":null,"state":"drafted","unfilled":[],"variables":{"anne2lettre_acte":"2026","clause":"حضر أمامنا الطرفان المذكوران أعلاه، وصرحا بقبول مضمون هذا العقد.","date_acte":"2026/03/04","jourmois2lettre_acte":"الرابع مارس (2026/03/04)","num_acte":"2026/0123","office_addr":"حي الاستقلال، الجزائر العاصمة","office_name":"الأستاذ محمد بن يوسف","tasjil_acte":"مسجل بالأستاذ محمد بن يوسف تحت رقم 2026/045","titre":"البند الأول: التعريف بالأطراف","type_acte":"عقد بيع عقار"}}
+matn.approve: {"approvedAt":"2026-12-26T18:44:05Z","revision":1,"sha256":"adffbff9ee96abf4b017a87f4c4a636467aad3aa071110ae02df176fc0479396","signer":"الأستاذ محمد بن يوسف","state":"approved"}
+matn.verify: {"computed":"adffbff9ee96abf4b017a87f4c4a636467aad3aa071110ae02df176fc0479396","stored":"adffbff9ee96abf4b017a87f4c4a636467aad3aa071110ae02df176fc0479396","valid":true}
+wrote matn-pilot\acte-approved.docx

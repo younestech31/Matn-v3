@@ -1,0 +1,20 @@
+{
+  "file": "../assets/templates/matn/acte.docx",
+  "commands": [
+    {"command": "matn.status"},
+    {"command": "matn.fill", "params": {"tag": "office_name", "value": "الأستاذ محمد بن يوسف"}},
+    {"command": "matn.fill", "params": {"tag": "office_addr", "value": "حي الاستقلال، الجزائر العاصمة"}},
+    {"command": "matn.fill", "params": {"tag": "type_acte", "value": "عقد بيع عقار"}},
+    {"command": "matn.fill", "params": {"tag": "num_acte", "value": "2026/0123"}},
+    {"command": "matn.fill", "params": {"tag": "date_acte", "value": "2026/03/04"}},
+    {"command": "matn.setAmount", "params": {"tag": "anne2lettre_acte", "value": "2026-03-04", "kind": "year"}},
+    {"command": "matn.fill", "params": {"tag": "jourmois2lettre_acte", "value": "الرابع مارس (2026/03/04)"}},
+    {"command": "matn.fill", "params": {"tag": "tasjil_acte", "value": "مسجل بالأستاذ محمد بن يوسف تحت رقم 2026/045"}},
+    {"command": "matn.fill", "params": {"tag": "titre", "value": "البند الأول: التعريف بالأطراف"}},
+    {"command": "matn.fill", "params": {"tag": "clause", "value": "حضر أمامنا الطرفان المذكوران أعلاه، وصرحا بقبول مضمون هذا العقد."}},
+    {"command": "matn.status"},
+    {"command": "matn.approve", "params": {"signer": "الأستاذ محمد بن يوسف"}},
+    {"command": "matn.verify"}
+  ],
+  "save": ["acte-approved.docx"]
+}

@@ -1,0 +1,6 @@
+{
+  "file": "acte-approved.docx",
+  "commands": [
+    {"command": "matn.fill", "params": {"tag": "num_acte", "value": "2026/9999"}}
+  ]
+}
