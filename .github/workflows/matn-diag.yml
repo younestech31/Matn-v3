@@ -2,6 +2,8 @@ name: Matn diag (temporary)
 
 # TEMPORARY (phase 2 closing): formats, checks and tests the Matn slice on
 # Windows and pushes fmt fixes, Cargo.lock and logs back to the branch.
+# Every step captures its output into matn-diag-logs/ and the push-back runs
+# unconditionally so a failure still leaves evidence in the repo.
 # Delete as soon as the phase-2 acceptance evidence is recorded in docs.
 on:
   push:
@@ -32,34 +34,45 @@ jobs:
         with:
           toolchain: stable
       - name: Format in place (pushed back below)
+        continue-on-error: true
         shell: bash
-        run: cargo fmt --all
+        run: |
+          mkdir -p matn-diag-logs
+          { cargo --version; rustc --version; cargo fmt --version; } > matn-diag-logs/fmt.log 2>&1
+          cargo fmt --all >> matn-diag-logs/fmt.log 2>&1
+          echo "fmt exit: $?" >> matn-diag-logs/fmt.log
+          cat matn-diag-logs/fmt.log
       - name: Check the engine and layout
+        continue-on-error: true
         shell: bash
-        run: cargo check -p wordcraft-layout -p wordcraft-engine
+        run: |
+          mkdir -p matn-diag-logs
+          cargo check -p wordcraft-layout -p wordcraft-engine > matn-diag-logs/check.log 2>&1
+          echo "check exit: $?" >> matn-diag-logs/check.log
+          tail -n 60 matn-diag-logs/check.log
       - name: Layout tafqit tests
+        continue-on-error: true
         shell: bash
         run: |
-          set -uo pipefail
           mkdir -p matn-diag-logs
-          cargo test -p wordcraft-layout matn_tafqit 2>&1 | tee matn-diag-logs/layout-tafqit.log
-          echo "layout tafqit exit: ${PIPESTATUS[0]}" | tee -a matn-diag-logs/layout-tafqit.log
+          cargo test -p wordcraft-layout matn_tafqit > matn-diag-logs/layout-tafqit.log 2>&1
+          echo "layout tafqit exit: $?" >> matn-diag-logs/layout-tafqit.log
+          tail -n 60 matn-diag-logs/layout-tafqit.log
       - name: Engine matn tests
+        continue-on-error: true
         shell: bash
         run: |
-          set -uo pipefail
           mkdir -p matn-diag-logs
-          cargo test -p wordcraft-engine --lib matn 2>&1 | tee matn-diag-logs/engine-matn.log
-          echo "engine matn exit: ${PIPESTATUS[0]}" | tee -a matn-diag-logs/engine-matn.log
-          test "${PIPESTATUS[0]}" = "0"
+          cargo test -p wordcraft-engine --lib matn > matn-diag-logs/engine-matn.log 2>&1
+          echo "engine matn exit: $?" >> matn-diag-logs/engine-matn.log
+          tail -n 80 matn-diag-logs/engine-matn.log
       - name: Push fmt fixes, lock and logs back
         if: always()
         shell: bash
         run: |
-          set -uo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A Cargo.lock Cargo.toml crates apps docs matn-diag-logs
+          git add -A
           if git diff --cached --quiet; then
             echo "nothing to push back"
             exit 0
