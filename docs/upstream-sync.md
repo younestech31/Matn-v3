@@ -33,6 +33,11 @@ git remote add upstream https://github.com/storytold/wordcraft.git # WordCraft, 
 
 Never push to `upstream`.
 
+> `gh` gotcha in a clone with both remotes: bare `gh pr <n>` may resolve
+> against `upstream` (storytold/wordcraft) instead of Matn-v3. Always pass
+> `--repo younestech31/Matn-v3` explicitly (e.g. `gh pr checks 1 --repo
+> younestech31/Matn-v3`) before merging anything.
+
 ## Sync procedure
 
 1. Branch from current Matn `main`:
