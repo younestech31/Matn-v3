@@ -41,9 +41,7 @@ jobs:
           toolchain: stable
       - name: Format check
         run: cargo fmt --all -- --check
-      # Bootstrap phase: `--locked` is intentionally not passed yet. Cargo.lock still
-      # carries the removed browser-app workspace member; the first plain
-      # `cargo check` on a Windows dev machine regenerates (prunes) it, after which
-      # `--locked` should be restored here (see docs/inventory/bootstrap.md).
       - name: Check the desktop app and the CLI
-        run: cargo check -p wordcraft -p wordcraft-cli
+        run: cargo check -p wordcraft -p wordcraft-cli --locked
+      - name: Matn unit tests (tafqit goldens + lifecycle slice)
+        run: cargo test --locked -p wordcraft-engine --lib matn

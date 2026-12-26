@@ -19,6 +19,13 @@ unmanageable — specifically, if `git merge upstream/main` conflicts in
 `packaging/`/`.github/workflows/` cannot be resolved mechanically by the rules
 below. Do not pre-emptively rewrite the base.
 
+Trial measurement (2026-12-26, no branch created): files changed on *both*
+sides since the pinned SHA = **0** (Matn changed ~134 paths, mostly deletions;
+upstream changed 17 paths, all in engine/ui/docs areas we did not touch).
+The first real sync is therefore expected to be mechanical today — re-measure
+before each sync with
+`comm -12 <(git diff --name-only <pin> HEAD) <(git diff --name-only <pin> upstream/main)`.
+
 Known structural fact: the snapshot commit has **no merge-base** with
 `upstream/main` (unrelated histories). The first real sync is therefore a
 tree-level merge (`git merge --allow-unrelated-histories`), not a fast-forward.
