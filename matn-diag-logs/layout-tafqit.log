@@ -1,0 +1,159 @@
+warning: unused workspace dependency `aes`
+   --> Cargo.toml:132:1
+    |
+132 | aes = "0.9"
+    | ^^^
+    |
+    = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `aes`
+warning: unused workspace dependency `hmac`
+   --> Cargo.toml:135:1
+    |
+135 | hmac = "0.13"
+    | ^^^^
+    |
+help: consider removing the workspace dependency `hmac`
+warning: unused workspace dependency `miniz_oxide`
+   --> Cargo.toml:123:1
+    |
+123 | miniz_oxide = "0.9"
+    | ^^^^^^^^^^^
+    |
+help: consider removing the workspace dependency `miniz_oxide`
+warning: unused workspace dependency `sha1`
+   --> Cargo.toml:133:1
+    |
+133 | sha1 = "0.11"
+    | ^^^^
+    |
+help: consider removing the workspace dependency `sha1`
+warning: unused workspace dependency `sha2`
+   --> Cargo.toml:134:1
+    |
+134 | sha2 = "0.11"
+    | ^^^^
+    |
+help: consider removing the workspace dependency `sha2`
+warning: unused field `rust-version` in `workspace.package`
+  --> Cargo.toml:22:1
+   |
+22 | rust-version = "1.95"
+   | ^^^^^^^^^^^^
+   |
+   = note: `cargo::unused_workspace_package_fields` is set to `warn` by default
+help: consider removing the field `workspace.package.rust-version`
+warning: unused field `repository` in `workspace.package`
+  --> Cargo.toml:23:1
+   |
+23 | repository = "https://github.com/storytold/wordcraft"
+   | ^^^^^^^^^^
+   |
+help: consider removing the field `workspace.package.repository`
+warning: workspace (manifest) generated 7 warnings
+warning: patch `egui_demo_lib v0.37.0 (https://github.com/storytold/egui.git?rev=dab3e05b3ee4636814834c5d846e12ebcf133dc6#dab3e05b)` was not used in the crate graph
+warning: patch `egui_inspection v0.37.0 (https://github.com/storytold/egui.git?rev=dab3e05b3ee4636814834c5d846e12ebcf133dc6#dab3e05b)` was not used in the crate graph
+warning: patch `egui_system_font_provider v0.37.0 (https://github.com/storytold/egui.git?rev=dab3e05b3ee4636814834c5d846e12ebcf133dc6#dab3e05b)` was not used in the crate graph
+warning: patch `hayro v0.7.1 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)` was not used in the crate graph
+help: Check that the patched package version and available features are compatible
+      with the dependency requirements. If the patch has a different version from
+      what is locked in the Cargo.lock file, run `cargo update` to use the new
+      version. This may also occur with an optional dependency that is not enabled.
+   Compiling proc-macro2 v1.0.109
+   Compiling typenum v1.20.1
+   Compiling litemap v0.8.3
+   Compiling writeable v0.6.4
+   Compiling serde_json v1.0.157
+   Compiling once_cell v1.21.4
+   Compiling foldhash v0.2.0
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling generic-array v0.14.7
+   Compiling chrono v0.4.46
+   Compiling quote v1.0.47
+   Compiling syn v3.0.10
+   Compiling syn v2.0.119
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling md-5 v0.10.6
+   Compiling craft-cms v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling synstructure v0.14.0
+   Compiling windows-sys v0.101.0
+   Compiling sha2 v0.10.9
+   Compiling toml v1.1.8+spec-1.1.0
+   Compiling percent-encoding v2.3.2
+   Compiling form_urlencoded v1.2.3
+   Compiling craft-proof v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling serde_derive v1.0.230
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerofrom v0.1.8
+   Compiling bytemuck_derive v1.12.1
+   Compiling yoke v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling zerocopy-derive v0.8.66
+   Compiling serde v1.0.230
+   Compiling smallvec v1.16.7
+   Compiling displaydoc v0.2.7
+   Compiling zerovec v0.11.9
+   Compiling thiserror-impl v2.0.24
+   Compiling bytemuck v1.25.2
+   Compiling potential_utf v0.1.6
+   Compiling font-types v0.12.7
+   Compiling qoi v0.4.1
+   Compiling multiversion-macros v0.8.1
+   Compiling tinystr v0.8.5
+   Compiling icu_locale_core v2.3.0
+   Compiling zerotrie v0.2.5
+   Compiling icu_provider v2.3.1
+   Compiling icu_collections v2.3.0
+   Compiling icu_properties v2.3.0
+   Compiling icu_normalizer v2.3.0
+   Compiling craft-color v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling thiserror v2.0.24
+   Compiling zeroize_derive v1.5.0
+   Compiling craft-jpeg v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-color-transform v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling zerocopy v0.8.66
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling half v2.7.1
+   Compiling zeroize v1.9.2
+   Compiling tiff v0.11.3
+   Compiling zip v9.10.1
+   Compiling read-fonts v0.47.0
+   Compiling multiversion v0.8.1
+   Compiling exr v1.74.3
+   Compiling craft-tiff v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling image v0.25.10
+   Compiling craft-metadata v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling read-fonts v0.46.0
+   Compiling craft-image-codecs v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling kurbo v0.13.2
+   Compiling wordcraft-fonts v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\fonts)
+   Compiling bytes v1.12.2
+   Compiling wuff v0.2.10
+   Compiling wordcraft-geom v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\geom)
+   Compiling skrifa v0.49.0
+   Compiling harfrust v0.16.2
+   Compiling craft-zip v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling url v2.5.9
+   Compiling wordcraft-doc v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\doc)
+   Compiling craft-metafile v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling wordcraft-layout v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\layout)
+    Finished `test` profile [optimized + debuginfo] target(s) in 8m 11s
+     Running unittests src\lib.rs (target\debug\build\wordcraft-layout/1b175a6ba74d580f\out\wordcraft_layout-1b175a6ba74d580f.exe)
+
+running 3 tests
+test tafqit::tests::matn_tafqit_amount_genitive ... ok
+test tafqit::tests::matn_tafqit_area_count_year_date ... ok
+test tafqit::tests::matn_tafqit_amount_words_with_digits ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 1229 filtered out; finished in 0.00s
+
+     Running tests\it\main.rs (target\debug\build\wordcraft-layout/9a7b1100c7c483a6\out\it-9a7b1100c7c483a6.exe)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 8 filtered out; finished in 0.00s
+
+exit:0

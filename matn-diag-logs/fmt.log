@@ -1,0 +1,12 @@
+Diff in \\?\D:\a\Matn-v3\Matn-v3\crates\engine\src\cmd\matn.rs:1473:
+         assert_eq!(contract.state, "DRAFTED");
+         let trail = db.audit_trail(contract.id, 50).expect("audit trail");
+         assert!(trail.iter().any(|r| r.event == "new_revision"), "audit trail must record new_revision");
+[31m-        assert_eq!(
+[0m[31m-            run(&mut s, "matn.verify", json!({"office": office, "revision": 1, "path": dir.join("contract.docx")}))["valid"],
+[0m[31m-            true
+[0m[31m-        );
+[0m[32m+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office, "revision": 1, "path": dir.join("contract.docx")}))["valid"], true);
+[0m     }
+ 
+     /// Manifest gate: a control the manifest does not declare refuses approval
