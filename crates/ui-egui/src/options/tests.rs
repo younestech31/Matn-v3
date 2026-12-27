@@ -467,7 +467,11 @@ fn office_workspace_root_is_persisted_and_rejects_relative_paths() {
 
     let error = restarted.run("file.options", json!({"officeWorkspaceRoot": "relative/folder"})).unwrap_err();
     assert!(error.contains("isn't a full path"), "{error}");
-    assert_eq!(restarted.session.prefs.office_workspace_root.as_deref(), Some(path.as_str()), "a refused setting must leave the active root unchanged");
+    assert_eq!(
+        restarted.session.prefs.office_workspace_root.as_deref(),
+        Some(path.as_str()),
+        "a refused setting must leave the active root unchanged"
+    );
 
     restarted.run("file.options", json!({"officeWorkspaceRoot": "auto"})).unwrap();
     assert_eq!(restarted.session.prefs.office_workspace_root, None, "auto clears only the workspace root");
