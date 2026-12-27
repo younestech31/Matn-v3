@@ -8,6 +8,12 @@ Produces, next to this script's docs folder:
   - acte-office.sqlite3  : a synthetic office sidecar whose approval row
                            fingerprints the exact docx bytes above.
 
+The matn.* properties mirror what the real approval path writes (approve_finish
+in crates/engine/src/cmd/matn.rs). They duplicate office-ledger data for now;
+single ownership of identity/revision/approval/state is YOU-210. If the
+approval output changes there, mirror it here so the synthetic package stays
+faithful to production documents.
+
 The docx is built by surgical edits of assets/templates/matn/acte.docx (the
 same approach as tools/matn/convert_template.py): filled text controls, the
 year tafqit field with its cached Arabic wording, documentProtection, control
