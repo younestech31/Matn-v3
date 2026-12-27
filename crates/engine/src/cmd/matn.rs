@@ -1778,6 +1778,57 @@ mod tests {
         assert_eq!(trail[0].event, "created");
     }
 
+    /// YOU-215: the approval freeze inside a live session \u2014 typing, undo/redo,
+    /// Stop Protection and `matn.fill` are all refused, and the approved state
+    /// plus variable values are untouched afterwards.
+    #[test]
+    fn matn_approved_session_refuses_typing_undo_redo_unprotect_and_fill() {
+        let dir = tmp_dir("freeze-bypass");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let before = run(&mut s, "matn.status", json!({}));
+
+        let typing = s.run("text.insert", &json!({"text": "bypass"})).unwrap_err();
+        assert!(typing.to_string().contains("frozen"), "typing: {typing}");
+        assert!(s.run("edit.undo", &json!({})).is_err());
+        assert!(s.run("edit.redo", &json!({})).is_err());
+        let stop = s.run("review.restrict", &json!({"stop": true})).unwrap_err();
+        assert!(stop.to_string().contains("frozen"), "stop: {stop}");
+        let fill = s.run("matn.fill", &json!({"tag": "name", "value": "Bypass"})).unwrap_err();
+        assert!(fill.to_string().contains("approved"), "fill: {fill}");
+
+        let after = run(&mut s, "matn.status", json!({}));
+        assert_eq!(after, before);
+        assert_eq!(after["variables"]["name"]["value"].as_str(), Some(TEST_NAME));
+    }
+
+    /// YOU-215: an approved document reopened from disk stays frozen \u2014 typing,
+    /// Stop Protection and `matn.fill` are refused, and the office fingerprint
+    /// still verifies against the database.
+    #[test]
+    fn matn_reopened_approved_document_refuses_edits() {
+        let dir = tmp_dir("reopened-approved");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+
+        let bytes = std::fs::read(dir.join("contract.docx")).unwrap();
+        let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen approved");
+        let mut s = Session::new(doc);
+        assert!(s.run("text.insert", &json!({"text": "bypass"})).is_err());
+        assert!(s.run("review.restrict", &json!({"stop": true})).is_err());
+        assert!(s.run("matn.fill", &json!({"tag": "name", "value": "Bypass"})).is_err());
+
+        let st = run(&mut s, "matn.status", json!({}));
+        assert_eq!(st["state"], "approved");
+        assert_eq!(st["variables"]["name"]["value"].as_str(), Some(TEST_NAME));
+        let v = run(
+            &mut s,
+            "matn.verify",
+            json!({"office": dir.join("office.sqlite3"), "path": dir.join("contract.docx")}),
+        );
+        assert_eq!(v["valid"], json!(true), "verify: {v}");
+    }
+
     #[test]
     fn matn_set_amount_kinds_and_errors() {
         let mut s = session_with_form();
