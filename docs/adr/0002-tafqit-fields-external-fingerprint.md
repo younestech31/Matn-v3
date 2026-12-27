@@ -77,6 +77,16 @@ file path in the office SQLite layer. `matn.verify` hashes the **actual file
 bytes** (the saved path, when known) against that record. This hash is file
 integrity, not a legal digital signature; the two are not conflated.
 
+**Recoverable approval protocol (YOU-209).** There is no cross-resource
+transaction between the DOCX file and SQLite, so approval is ordered: freeze,
+write a pending sibling (`<stem>.pending.docx`), hash its on-disk bytes, record
+the approval in one SQLite transaction, then promote the pending bytes to the
+final path atomically. A record failure leaves only the pending file — never a
+final approved-labelled file without its record — and restores the session
+untouched; a promotion failure compensates by deleting the approval row. After
+any interruption, restart finds one consistent state and `matn.verify` remains
+the arbiter.
+
 ### 5. Office layer: one SQLite sidecar in the engine
 
 `cmd/matn/office.rs` (rusqlite, bundled) beside the session: contracts, parties,
@@ -90,7 +100,11 @@ editorial truth. Single user/office, local Windows, no sync.
 `matn.newVersion` transforms a clone (attestation cleared, revision + 1, controls
 unlocked, protection lifted), optionally writes it to a **new** path, and makes
 the clone the session document. The approved file on disk and its SQLite approval
-record are untouched; the previous revision remains verifiable.
+record are untouched; the previous revision remains verifiable. `newVersion`
+refuses any existing file at the chosen path, and when the approved revision
+is office-linked it propagates every office open/transition/audit failure,
+adopting the copy only after the record succeeds (a database failure removes
+the just-written copy) — YOU-211.
 
 ### 7. Approval gate reads the template manifest
 
@@ -98,6 +112,8 @@ record are untouched; the previous revision remains verifiable.
 record beside each converted template): variables, kinds (text or tafqit
 kind/case), mandatory/optional. Approval refuses on: no real contract content,
 a mandatory variable missing/empty/still showing its placeholder, a tafqit
-variable without a valid field source of the manifest's kind/case, or an invalid
-document/contract state. Without a manifest it falls back to the slice-1
+variable without a valid field source of the manifest's kind/case (a present
+tafqit variable with an invalid field refuses even when optional), a control
+the manifest declares neither as a variable nor as a structure
+(template/document mismatch), or an invalid document/contract state. Without a manifest it falls back to the slice-1
 control scan (synthetic documents only); converted templates always pass one.

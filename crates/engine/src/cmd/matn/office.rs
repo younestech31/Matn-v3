@@ -147,6 +147,9 @@ impl Office {
             // The parent directory must exist (the file-access gateway owns directory
             // creation); rusqlite's error names the path when it does not.
             let conn = Connection::open(path).map_err(err)?;
+            // Durable, contention-tolerant sidecar: WAL with full sync, a busy
+            // timeout for the desktop+CLI overlap, and foreign keys on.
+            conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;").map_err(err)?;
             let office = Office { conn };
             office.migrate()?;
             Ok(office)
@@ -487,6 +490,35 @@ impl Office {
         }
     }
 
+    /// Compensate a recorded approval whose final file could not be written
+    /// (the `matn.approve` promotion step): delete the approval row and move
+    /// the contract back to `DRAFTED`, atomically, with an audit entry. The
+    /// pending file holding the approved bytes is the caller's concern.
+    pub fn delete_approval(&mut self, contract_id: i64, revision: i64, now: &str) -> Result<(), String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (contract_id, revision, now);
+            Err(UNAVAILABLE.into())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let tx = self.conn.transaction().map_err(err)?;
+            let removed =
+                tx.execute("DELETE FROM approvals WHERE contract_id = ?1 AND revision = ?2", params![contract_id, revision]).map_err(err)?;
+            if removed == 0 {
+                return Err(format!("no approval record for contract {contract_id} revision {revision}"));
+            }
+            tx.execute("UPDATE contracts SET state = 'DRAFTED', updated_at = ?2 WHERE id = ?1", params![contract_id, now]).map_err(err)?;
+            tx.execute(
+                "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'approval_compensated', ?2, ?3)",
+                params![contract_id, format!("approval record for revision {revision} removed: final file could not be written"), now],
+            )
+            .map_err(err)?;
+            tx.commit().map_err(err)?;
+            Ok(())
+        }
+    }
+
     /// The approval record of one contract revision, if it was approved.
     pub fn approval_for(&self, contract_id: i64, revision: i64) -> Result<Option<Approval>, String> {
         #[cfg(target_arch = "wasm32")]
@@ -631,9 +663,15 @@ impl Office {
                 }
                 _ => {}
             }
-            self.conn.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
             let from = contract.state.clone();
-            self.audit(contract_id, "transition", &format!("{from} → {to}"), now)?;
+            let tx = self.conn.transaction().map_err(err)?;
+            tx.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
+            tx.execute(
+                "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'transition', ?2, ?3)",
+                params![contract_id, format!("{from} → {to}"), now],
+            )
+            .map_err(err)?;
+            tx.commit().map_err(err)?;
             self.contract_by_id(contract_id)
         }
     }

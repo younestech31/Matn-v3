@@ -399,6 +399,15 @@ fn office_beside(file: &Path) -> PathBuf {
     beside
 }
 
+/// The pending sibling of an approval target (`contract.docx` ->
+/// `contract.pending.docx`): the approved bytes are written and hashed here
+/// first, recorded in SQLite, and only then promoted to the final path
+/// (YOU-209 recoverable protocol).
+fn pending_path(target: &Path) -> PathBuf {
+    let stem = target.file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or_else(|| "contract".into());
+    target.with_file_name(format!("{stem}.pending.docx"))
+}
+
 /// The office path when the command must open (and possibly create) the sidecar.
 fn office_required(s: &Session, v: &Value, what: &str) -> Result<PathBuf, CmdError> {
     office_path_opt(s, v).ok_or_else(|| {
@@ -487,6 +496,10 @@ struct ManifestVar {
 struct Manifest {
     key: String,
     vars: Vec<ManifestVar>,
+    /// Tags of declared structural controls (block-level containers such as
+    /// the clauses block): present in official templates, allowed by the gate
+    /// alongside the variables.
+    structures: HashSet<String>,
 }
 
 fn parse_manifest(value: &Value) -> Result<Manifest, CmdError> {
@@ -510,7 +523,12 @@ fn parse_manifest(value: &Value) -> Result<Manifest, CmdError> {
             Ok(ManifestVar { tag, kind, genitive, mandatory })
         })
         .collect::<Result<Vec<_>, CmdError>>()?;
-    Ok(Manifest { key: value.get("key").and_then(Value::as_str).unwrap_or("").to_string(), vars })
+    let structures: HashSet<String> = value
+        .get("structures")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(|st| st.get("tag").and_then(Value::as_str).map(str::to_string)).collect())
+        .unwrap_or_default();
+    Ok(Manifest { key: value.get("key").and_then(Value::as_str).unwrap_or("").to_string(), vars, structures })
 }
 
 /// The manifest from `manifestPath` (read from disk) or inline `manifest`;
@@ -564,12 +582,17 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
                 } else if TAFQIT_KINDS.contains(&var.kind.as_str()) {
                     let valid =
                         occ.iter().all(|r| control_field(&s.doc, r).is_some_and(|(instr, _)| tafqit_field_valid(&instr, &var.kind, var.genitive)));
-                    if var.mandatory && !valid {
+                    if !valid {
                         problems.push(format!("{}: invalid tafqit field", var.tag));
                     }
                 } else {
                     problems.push(format!("{}: unknown kind {:?}", var.tag, var.kind));
                 }
+            }
+            let declared: std::collections::BTreeSet<&str> =
+                controls.iter().map(|r| r.control.tag.as_str()).filter(|t| !tags.contains(*t) && !manifest.structures.contains(*t)).collect();
+            for tag in declared {
+                problems.push(format!("{tag}: undeclared control (not in the manifest)"));
             }
             if problems.is_empty() {
                 Ok(Some(tags))
@@ -587,11 +610,85 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
     }
 }
 
+/// The freeze/write/record/promote tail of `matn.approve`, split out so the
+/// caller can restore the session untouched on any failure. Returns the
+/// SHA-256 of the final file bytes and the recorded approval.
+#[allow(clippy::too_many_arguments)]
+fn approve_finish(
+    s: &mut Session,
+    db: &mut office::Office,
+    contract_id: i64,
+    reference: &str,
+    revision: i64,
+    number: &str,
+    signer: &str,
+    now: &str,
+    lock_tags: Option<&HashSet<String>>,
+    target: &Path,
+    pending: &Path,
+) -> Result<(String, office::Approval), CmdError> {
+    // Freeze, then stamp the attestation identity (never the hash).
+    s.run("review.restrict", &json!({"mode": "readOnly"}))?;
+    lock_controls(&mut s.doc, lock_tags);
+    s.doc.set_custom_prop(STATE_PROP, "approved");
+    s.doc.set_custom_prop(REVISION_PROP, &revision.to_string());
+    s.doc.set_custom_prop(CONTRACT_ID_PROP, reference);
+    s.doc.set_custom_prop(APPROVAL_ID_PROP, number);
+    s.doc.set_custom_prop(SIGNER_PROP, signer);
+    s.doc.set_custom_prop(APPROVED_AT_PROP, now);
+    s.doc.remove_custom_prop(SHA256_PROP);
+    s.doc.remove_custom_prop(VARS_PROP);
+
+    // Write the pending file through `file.save` itself (as a copy, so nothing
+    // is adopted yet) and hash exactly the bytes on disk. A later save of the
+    // frozen document writes the same bytes, because an approved document is
+    // never restamped.
+    s.run("file.save", &json!({"path": pending.to_string_lossy(), "copy": true}))?;
+    let bytes = crate::io::read_file(&pending.to_string_lossy()).map_err(|e| CmdError::Failed(format!("{}: {e}", pending.display())))?;
+    let hash = sha256_hex(&bytes);
+
+    // Record first (one SQLite transaction), expose the final file second: a
+    // record failure leaves only the recoverable pending file behind, never a
+    // final approved-labelled file without its record.
+    let approval = db
+        .record_approval(contract_id, revision, number, &hash, &target.to_string_lossy(), signer, now)
+        .map_err(|e| {
+            CmdError::Failed(format!(
+                "matn.approve: the office record could not be written ({e}); nothing was approved. The pending file at {} was not promoted — retry the approval or remove it",
+                pending.display()
+            ))
+        })?;
+
+    // Promote the pending bytes to the final path atomically (safe_save). If
+    // that fails, compensate by deleting the approval record — no record may
+    // stand without its file — and say where the approved bytes are.
+    if let Err(e) = crate::io::write_file(&target.to_string_lossy(), &bytes) {
+        return match db.delete_approval(contract_id, revision, now) {
+            Ok(()) => Err(CmdError::Failed(format!(
+                "matn.approve: the final file {} could not be written ({e}); the approval record was rolled back. The pending file at {} holds the approved bytes",
+                target.display(),
+                pending.display()
+            ))),
+            Err(ce) => Err(CmdError::Failed(format!(
+                "matn.approve: the final file {} could not be written ({e}) AND the approval record could not be rolled back ({ce}); the pending file at {} holds the approved bytes — copy it to the final path or remove the approval row for revision {revision}",
+                target.display(),
+                pending.display()
+            ))),
+        };
+    }
+    let _ = crate::io::remove_file(pending);
+    Ok((hash, approval))
+}
+
 /// `matn.approve`: the reference approval gate, then the freeze (Restrict
-/// Editing readOnly + control locks), then the external fingerprint: the
-/// approved file is written, its actual bytes hashed, and the attestation
-/// recorded in the office SQLite sidecar. The document carries the contract id,
-/// attestation number, signer, time and revision — never the final hash.
+/// Editing readOnly + control locks), then the external fingerprint under the
+/// YOU-209 recoverable protocol: the frozen bytes are written to a pending
+/// file beside the final one and hashed from disk, the attestation is recorded
+/// in the office SQLite sidecar (one transaction), and only then are the bytes
+/// promoted to the final path — so a failure leaves no approved-labelled final
+/// file without its record (and a promotion failure compensates the record).
+/// The document carries the contract id, attestation number, signer, time and
+/// revision — never the final hash.
 fn approve(s: &mut Session, v: &Value) -> CmdResult {
     if state_of(s) == "approved" {
         return Err(CmdError::Disabled("matn.approve: already approved".into()));
@@ -642,26 +739,24 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let year = now.get(..4).unwrap_or("0000").to_string();
     let number = db.next_attestation_number(&year, revision).map_err(CmdError::Failed)?;
 
-    // Freeze, then stamp the attestation identity (never the hash).
-    s.run("review.restrict", &json!({"mode": "readOnly"}))?;
-    lock_controls(&mut s.doc, lock_tags.as_ref());
-    s.doc.set_custom_prop(STATE_PROP, "approved");
-    s.doc.set_custom_prop(REVISION_PROP, &revision.to_string());
-    s.doc.set_custom_prop(CONTRACT_ID_PROP, &contract.reference);
-    s.doc.set_custom_prop(APPROVAL_ID_PROP, &number);
-    s.doc.set_custom_prop(SIGNER_PROP, &signer);
-    s.doc.set_custom_prop(APPROVED_AT_PROP, &now);
-    s.doc.remove_custom_prop(SHA256_PROP);
-    s.doc.remove_custom_prop(VARS_PROP);
-
-    // The fingerprint is over the final file bytes: write the approved file
-    // through `file.save` itself (as a copy, so nothing is adopted yet), then
-    // hash exactly what is on disk. A later save of the frozen document writes
-    // the same bytes, because an approved document is never restamped.
-    s.run("file.save", &json!({"path": target.to_string_lossy(), "copy": true}))?;
-    let bytes = crate::io::read_file(&target.to_string_lossy()).map_err(|e| CmdError::Failed(format!("{}: {e}", target.display())))?;
-    let (file_path, hash) = (target.to_string_lossy().into_owned(), sha256_hex(&bytes));
-    let approval = db.record_approval(contract.id, revision, &number, &hash, &file_path, &signer, &now).map_err(CmdError::Failed)?;
+    // The recoverable approval protocol (YOU-209): freeze into a pending
+    // file beside the final one, hash its on-disk bytes, record the approval
+    // in SQLite, and promote the bytes last. Any failure restores the session
+    // document exactly as it was before the attempt.
+    let pending = pending_path(&target);
+    crate::file_access::check_write(&target.to_string_lossy()).map_err(CmdError::Failed)?;
+    let snapshot = (s.doc.clone(), s.path.clone(), s.dirty);
+    let outcome =
+        approve_finish(s, &mut db, contract.id, &contract.reference, revision, &number, &signer, &now, lock_tags.as_ref(), &target, &pending);
+    let (hash, approval) = match outcome {
+        Ok(done) => done,
+        Err(e) => {
+            s.doc = snapshot.0;
+            s.path = snapshot.1;
+            s.dirty = snapshot.2;
+            return Err(e);
+        }
+    };
     s.path = Some(target.clone());
     s.dirty = false;
     Ok(json!({
@@ -672,7 +767,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         "approvalId": approval.number,
         "contractId": contract.reference,
         "sha256": hash,
-        "path": file_path,
+        "path": target.to_string_lossy().into_owned(),
     }))
 }
 
@@ -710,24 +805,70 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
             p
         })
     });
-    if let Some(path) = &target
-        && s.path.as_deref() == Some(path.as_path())
-    {
-        return Err(CmdError::Params("matn.newVersion: the new copy must not overwrite the approved original (choose a different `path`)".into()));
+    if let Some(path) = &target {
+        if s.path.as_deref() == Some(path.as_path()) {
+            return Err(CmdError::Params(
+                "matn.newVersion: the new copy must not overwrite the approved original (choose a different `path`)".into(),
+            ));
+        }
+        if crate::io::file_stamp(path).is_some() {
+            return Err(CmdError::Params(format!(
+                "matn.newVersion: {} already exists — refusing to overwrite it (choose a different `path`)",
+                path.display()
+            )));
+        }
+    }
+    // An office-linked approved revision must update its record, loudly
+    // (YOU-211): open the sidecar before writing anything and propagate
+    // every failure. The session adopts the new copy only after the file is
+    // written and the transition/audit are recorded; a database failure
+    // deletes the just-written copy again, so the session, the R1 file and
+    // the database stay consistent.
+    let reference = s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string);
+    let mut linked: Option<(office::Office, i64)> = None;
+    if let Some(reference) = &reference {
+        let db_path = office_path_opt(s, v).ok_or_else(|| {
+            CmdError::Failed(
+                "matn.newVersion: this approved revision is linked to an office contract, but no office database path can be resolved (pass `office`, set MATN_OFFICE_PATH, or open the document from a file)"
+                    .into(),
+            )
+        })?;
+        if !db_path.is_file() {
+            return Err(CmdError::Failed(format!(
+                "matn.newVersion: the office database at {} does not exist; refusing to open a new revision without its record update",
+                db_path.display()
+            )));
+        }
+        let mut db = office::Office::open(&db_path)
+            .map_err(|e| CmdError::Failed(format!("matn.newVersion: cannot open the office database {}: {e}", db_path.display())))?;
+        let contract = db.find_contract(reference).map_err(CmdError::Failed)?.ok_or_else(|| {
+            CmdError::Failed(format!(
+                "matn.newVersion: office contract {reference} not found in {}; refusing to open a new revision without its record update",
+                db_path.display()
+            ))
+        })?;
+        linked = Some((db, contract.id));
     }
     if let Some(path) = &target {
         crate::io::save_path(path, &next).map_err(CmdError::Failed)?;
     }
     // The office follows the reference side hop APPROVED/INDEXED → DRAFTED for a
-    // new revision (best effort: the sidecar may not exist for this contract).
-    if let Some(reference) = s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string)
-        && let Some(db_path) = office_path_opt(s, v)
-        && let Ok(mut db) = office::Office::open_existing(&db_path)
-        && let Ok(Some(contract)) = db.find_contract(&reference)
-    {
-        let _ = db.transition(contract.id, "DRAFTED", false, None, &now_iso());
-        let _ = db.record_event(contract.id, "new_revision", &format!("revision {revision} opened as a new working copy"), &now_iso());
+    // new revision, with its audit event — both propagated, never swallowed.
+    if let Some((db, contract_id)) = &mut linked {
+        let now = now_iso();
+        let recorded = db
+            .transition(*contract_id, "DRAFTED", false, None, &now)
+            .and_then(|_| db.record_event(*contract_id, "new_revision", &format!("revision {revision} opened as a new working copy"), &now));
+        if let Err(e) = recorded {
+            if let Some(path) = &target {
+                let _ = crate::io::remove_file(path);
+            }
+            return Err(CmdError::Failed(format!(
+                "matn.newVersion: the office record could not be updated ({e}); the new copy was not adopted and revision {revision} was not opened"
+            )));
+        }
     }
+
     s.doc = next;
     match &target {
         Some(path) => {
@@ -1255,6 +1396,23 @@ mod tests {
         let v1 = run(&mut s, "matn.verify", json!({"office": office, "revision": 1, "path": docx}));
         assert_eq!(v1["valid"], true, "R1 still verifies from the R2 session: {v1}");
 
+        // The office row followed the new revision to DRAFTED (loudly recorded);
+        // approving R2 moves it back to APPROVED before indexing may proceed.
+        let ap2 = run(
+            &mut s,
+            "matn.approve",
+            json!({
+                "signer": TEST_SIGNER,
+                "office": office,
+                "path": r2_path,
+                "type": "acte",
+                "value": "5888.64",
+                "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
+            }),
+        );
+        assert_eq!(ap2["revision"], 2);
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], true);
+
         // Reopened R1: still approved, still verifies, lifecycle gates advance.
         let doc = crate::io::open_bytes("contract.docx", &r1_bytes).expect("reopen R1");
         let mut s1 = Session::new(doc);
@@ -1262,7 +1420,7 @@ mod tests {
         assert_eq!(run(&mut s1, "matn.verify", json!({"office": office, "path": docx}))["valid"], true);
         let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "INDEXED"}));
         assert_eq!(t["state"], "INDEXED");
-        let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "EXPORTED", "path": docx}));
+        let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "EXPORTED", "path": r2_path}));
         assert_eq!(t["state"], "EXPORTED");
         assert!(s1.run("matn.transition", &json!({"office": office, "contractId": ap["contractId"], "to": "REGISTERED"})).is_err());
         let t = run(
@@ -1331,6 +1489,204 @@ mod tests {
 
     fn no_placeholder_showing(s: &Session) -> bool {
         s.doc.control_ranges(StoryRef::Body).into_iter().all(|r| !r.control.showing_placeholder)
+    }
+
+    /// YOU-209: if the SQLite record cannot be written after the document bytes
+    /// exist, no final approved-labelled file may be exposed — only the pending
+    /// file beside it — and the session must not be left stamped approved.
+    #[test]
+    fn approve_db_failure_leaves_no_final_file() {
+        let dir = tmp_dir("approve-db-fail");
+        let office = dir.join("office.sqlite3");
+        let mut s1 = filled_form();
+        let ap = approve_form(&mut s1, &dir);
+        let contract_id = ap["contractId"].as_str().unwrap().to_string();
+
+        // A second approval of the same contract+revision must fail on the
+        // UNIQUE(contract_id, revision) record — after its bytes are written.
+        let mut s2 = filled_form();
+        let second = dir.join("second.docx");
+        let pending = dir.join("second.pending.docx");
+        let err = s2
+            .run(
+                "matn.approve",
+                &json!({
+                    "signer": TEST_SIGNER,
+                    "office": office,
+                    "path": second,
+                    "contractId": contract_id,
+                    "type": "acte",
+                    "value": "5888.64",
+                    "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
+                }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("second.pending.docx"), "err names the pending file: {err}");
+        assert!(!second.exists(), "no final approved-labelled file without a record");
+        assert!(pending.is_file(), "the pending file is kept for recovery");
+        // The session is not left stamped approved/frozen by the failed attempt.
+        assert_eq!(run(&mut s2, "matn.status", json!({}))["state"], "drafted");
+        assert!(s2.doc.settings.protection.is_none());
+        // The first approval still verifies.
+        assert_eq!(run(&mut s1, "matn.verify", json!({"office": office}))["valid"], true);
+    }
+
+    /// YOU-209: a DOCX write failure leaves no approval record behind.
+    #[test]
+    fn approve_write_failure_leaves_no_approval_row() {
+        let dir = tmp_dir("approve-write-fail");
+        let office = dir.join("office.sqlite3");
+        // The approved path is an existing directory: writing it must fail.
+        let target = dir.join("blocked.docx");
+        std::fs::create_dir(&target).unwrap();
+        let mut s = filled_form();
+        let err = s
+            .run(
+                "matn.approve",
+                &json!({
+                    "signer": TEST_SIGNER,
+                    "office": office,
+                    "path": target,
+                    "type": "acte",
+                    "value": "5888.64",
+                    "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
+                }),
+            )
+            .unwrap_err();
+        assert!(!err.to_string().trim().is_empty(), "err: {err}");
+        // No approval record may exist for the contract the attempt created.
+        let db = office::Office::open_existing(&office).expect("office db");
+        let contracts = db.contracts().expect("contracts");
+        assert_eq!(contracts.len(), 1);
+        assert!(db.approvals(contracts[0].id).expect("approvals").is_empty(), "no approval row after a write failure");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
+        assert!(s.doc.settings.protection.is_none());
+    }
+
+    /// YOU-209 happy path: the pending file is promoted and removed; the hash
+    /// matches the final bytes on disk.
+    #[test]
+    fn approve_promotes_pending_file() {
+        let dir = tmp_dir("approve-promote");
+        let mut s = filled_form();
+        let ap = approve_form(&mut s, &dir);
+        let docx = dir.join("contract.docx");
+        assert!(docx.is_file());
+        assert!(!dir.join("contract.pending.docx").exists(), "pending file must not survive a successful approval");
+        let bytes = std::fs::read(&docx).unwrap();
+        assert_eq!(sha256_hex(&bytes), ap["sha256"].as_str().unwrap());
+    }
+
+    /// YOU-211: newVersion refuses any existing file at the chosen R2 path.
+    #[test]
+    fn new_version_refuses_existing_target() {
+        let dir = tmp_dir("newver-exists");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let r1 = std::fs::read(dir.join("contract.docx")).unwrap();
+        let occupied = dir.join("occupied.docx");
+        std::fs::write(&occupied, b"keep me").unwrap();
+        let err = s.run("matn.newVersion", &json!({"office": office, "path": occupied})).unwrap_err();
+        assert!(err.to_string().contains("occupied.docx"), "err: {err}");
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"keep me", "existing file must not be overwritten");
+        assert_eq!(std::fs::read(dir.join("contract.docx")).unwrap(), r1, "R1 unchanged");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "approved");
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office}))["valid"], true);
+    }
+
+    /// YOU-211: when the office-linked database cannot be updated, newVersion
+    /// fails loudly and changes nothing: session, R1 file, no orphan R2 file.
+    #[test]
+    fn new_version_db_failure_keeps_session_and_r1() {
+        let dir = tmp_dir("newver-db-fail");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let r1_path = dir.join("contract.docx");
+        let r1 = std::fs::read(&r1_path).unwrap();
+        // Sabotage the sidecar: a directory where the database file was.
+        std::fs::rename(&office, dir.join("office-backup.sqlite3")).unwrap();
+        std::fs::create_dir(&office).unwrap();
+        let r2 = dir.join("contract-R2.docx");
+        let err = s.run("matn.newVersion", &json!({"office": office, "path": r2})).unwrap_err();
+        assert!(err.to_string().contains("office"), "err explains the office failure: {err}");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "approved");
+        assert!(!r2.exists(), "no orphan R2 file left behind");
+        assert_eq!(std::fs::read(&r1_path).unwrap(), r1, "R1 bytes unchanged");
+    }
+
+    /// YOU-211 happy path: the office row moves to DRAFTED with a new_revision
+    /// audit event, and R1 still verifies.
+    #[test]
+    fn new_version_records_drafted_and_audit_event() {
+        let dir = tmp_dir("newver-audit");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        let ap = approve_form(&mut s, &dir);
+        let r2 = dir.join("contract-R2.docx");
+        run(&mut s, "matn.newVersion", json!({"office": office, "path": r2}));
+        let db = office::Office::open_existing(&office).expect("office db");
+        let contract = db.find_contract(ap["contractId"].as_str().unwrap()).expect("find").expect("contract");
+        assert_eq!(contract.state, "DRAFTED");
+        let trail = db.audit_trail(contract.id, 50).expect("audit trail");
+        assert!(trail.iter().any(|r| r.event == "new_revision"), "audit trail must record new_revision");
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office, "revision": 1, "path": dir.join("contract.docx")}))["valid"], true);
+    }
+
+    /// Manifest gate: a control the manifest does not declare refuses approval
+    /// (template/document mismatch), instead of being silently ignored.
+    #[test]
+    fn approve_manifest_rejects_undeclared_control() {
+        let dir = tmp_dir("manifest-extra");
+        let mut s = filled_form();
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": " extra: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "extra"}));
+        run(&mut s, "matn.fill", json!({"tag": "extra", "value": "undeclared"}));
+        // A declared structural control is allowed beside the variables.
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": " clauses: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "clauses"}));
+        run(&mut s, "matn.fill", json!({"tag": "clauses", "value": "declared structure"}));
+        let manifest = json!({
+            "key": "t",
+            "structures": [{"tag": "clauses", "becomes": "richTextBlock"}],
+            "variables": [
+                {"tag": "amount", "kind": "amount", "mandatory": true},
+                {"tag": "name", "kind": "text", "mandatory": true},
+                {"tag": "date", "kind": "date", "mandatory": true},
+            ],
+        });
+        let err = s
+            .run(
+                "matn.approve",
+                &json!({
+                    "signer": TEST_SIGNER,
+                    "office": dir.join("office.sqlite3"),
+                    "path": dir.join("c.docx"),
+                    "manifest": manifest,
+                }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("extra"), "err names the undeclared control: {err}");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
+    }
+
+    #[test]
+    fn matn_set_amount_repeats_tag() {
+        let mut s = Session::new(Document::new());
+        run(&mut s, "text.insert", json!({"text": "a: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "amount"}));
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": " b: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "amount"}));
+        run(&mut s, "caret.docEnd", json!({}));
+        let r = run(&mut s, "matn.setAmount", json!({"tag": "amount", "value": "5888.64"}));
+        assert_eq!(r["filled"], 2);
+        assert_eq!(body_text(&s).matches(AMOUNT_WORDS).count(), 2);
+        let st = run(&mut s, "matn.status", json!({}));
+        assert_eq!(st["variables"]["amount"]["source"], "5888.64");
     }
 
     #[test]

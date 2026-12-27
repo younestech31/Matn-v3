@@ -24,3 +24,9 @@ Desktop.ini
 *.user
 *.suo
 *.pfx
+# Local office databases (synthetic DBs in tests under temp only)
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db-wal
+*.db-shm
