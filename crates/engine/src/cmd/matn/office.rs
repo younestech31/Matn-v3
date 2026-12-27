@@ -1195,8 +1195,11 @@ mod tests {
         let mut db = Office::open(&path).unwrap();
         let contract = db.create_contract(Some("C-T"), "", None, &[], NOW).unwrap();
         let parties = vec![("أحمد".to_string(), String::new())];
-        let refused = db.transition_tx(contract.id, "acte", Some(500), &parties, "", "", "", "", "INDEXED", true, None, None, NOW);
-        assert!(refused.unwrap_err().contains("refused"), "INDEXED without an approval must be refused");
+        // DEPOSIT → DRAFTED without a saved draft is refused at the gate, after
+        // the params were applied inside the transaction — so this asserts the
+        // rollback below actually has something to roll back.
+        let refused = db.transition_tx(contract.id, "acte", Some(500), &parties, "", "", "", "", "DRAFTED", false, None, None, NOW);
+        assert!(refused.unwrap_err().contains("refused"), "DRAFTED without a draft must be refused");
         let after = db.find_contract("C-T").unwrap().unwrap();
         assert_eq!(after.state, "DEPOSIT");
         assert_eq!(after.ctype, "");

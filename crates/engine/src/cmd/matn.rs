@@ -2354,6 +2354,14 @@ mod tests {
             assert!(err.to_string().contains("approved (frozen)"), "{id}: {err}");
         }
         assert!(dir.join("contract.docx").exists(), "the approved file must not move");
+        // Restoring a snapshot (or a recovered copy) replaces the whole session
+        // document — refused too. Listing/saving a version changes nothing in
+        // the document and stays available.
+        run(&mut s, "file.versions", json!({"save": "before"}));
+        let err = s.run("file.versions", &json!({"restore": 0})).unwrap_err();
+        assert!(err.to_string().contains("approved (frozen)"), "file.versions restore: {err}");
+        let err = s.run("file.recover", &json!({"restore": "any"})).unwrap_err();
+        assert!(err.to_string().contains("approved (frozen)"), "file.recover restore: {err}");
     }
 
     #[test]
@@ -2362,8 +2370,9 @@ mod tests {
         // `file.*` command is beside the frozen document by design (pure here
         // means "no undo step", not "read-only"). This reviewed set is the
         // audit: a new pure file.* command fails until it is reviewed against
-        // the freeze — handler guard (file.rename/encrypt/setAuthor), or a
-        // deliberate place on this list with its reasoning. file.save writes
+        // the freeze — handler guard (file.rename/encrypt/setAuthor and the
+        // restore modes of file.versions/file.recover), or a deliberate place
+        // on this list with its reasoning. file.save writes
         // the frozen bytes unchanged (an approved document is never
         // restamped); the rest only read, export, print, switch documents,
         // recover, or write somewhere other than the approved file. (The
@@ -2388,6 +2397,7 @@ mod tests {
             "file.printMarkup",
             "file.printPdf",
             "file.privacy",
+            "file.recover",
             "file.rename",
             "file.save",
             "file.saveAs",
@@ -2395,6 +2405,7 @@ mod tests {
             "file.setAuthor",
             "file.share",
             "file.strictReport",
+            "file.versions",
         ];
         let reg = crate::cmd::registry();
         let mut pure: Vec<&str> = reg.all().iter().filter(|spec| spec.id.starts_with("file.") && !spec.mutates).map(|spec| spec.id).collect();

@@ -196,7 +196,7 @@ fn fmt_int_commas(n: i64) -> String {
         out.push('-');
     }
     for (i, b) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i) % 3 == 0 {
+        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(*b as char);
@@ -393,7 +393,7 @@ pub fn year_value_words(value: f64) -> Option<String> {
 /// as `YYYYMMDD` (`20260304` → `الرابع مارس عام ألفان وستة وعشرون (2026-03-04)`), or
 /// `None` when it is not a real date in that form.
 pub fn date_value_words(value: f64, genitive: bool) -> Option<String> {
-    if !value.is_finite() || value.fract() != 0.0 || value < 0.0 || value > 99_991_231.0 {
+    if !value.is_finite() || value.fract() != 0.0 || !(0.0..=99_991_231.0).contains(&value) {
         return None;
     }
     let n = value as i64;

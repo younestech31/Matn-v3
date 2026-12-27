@@ -43,12 +43,14 @@ pub(crate) fn set_author(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 /// Refuse a pure command that would move, re-encrypt, or re-author the frozen
-/// document's file. `file.*` commands are pure (they create no undo step), so
-/// the Session freeze — which refuses mutating commands — does not reach them,
-/// but each of these changes what the next save writes or where the approved
-/// bytes live. Beside the freeze, `matn.newVersion` remains the only way
-/// forward. (Audited by `matn_freeze_audit_pure_file_commands_are_reviewed`.)
-fn refuse_if_approved(s: &Session, id: &str) -> Result<(), CmdError> {
+/// document's file, or replace the frozen document itself (`file.versions`
+/// restore, `file.recover` restore). `file.*` commands are pure (they create
+/// no undo step), so the Session freeze — which refuses mutating commands —
+/// does not reach them, but each of these changes what the next save writes,
+/// where the approved bytes live, or what the session holds. Beside the
+/// freeze, `matn.newVersion` remains the only way forward. (Audited by
+/// `matn_freeze_audit_pure_file_commands_are_reviewed`.)
+pub(crate) fn refuse_if_approved(s: &Session, id: &str) -> Result<(), CmdError> {
     if crate::cmd::protect::is_approved(&s.doc) {
         return Err(CmdError::Disabled(format!("{id}: the document is approved (frozen): use matn.newVersion to start a new revision")));
     }
