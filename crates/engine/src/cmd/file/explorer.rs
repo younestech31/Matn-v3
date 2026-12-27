@@ -40,11 +40,17 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         // Reject obvious network paths and lexical escapes before touching the filesystem.
         let root_path = Path::new(root);
         let directory_path = Path::new(path);
-        if root.starts_with(r"\\") || root.starts_with("//") || path.starts_with(r"\\") || path.starts_with("//") {
+        if root.starts_with(r"\\")
+            || root.starts_with("//")
+            || path.starts_with(r"\\")
+            || path.starts_with("//")
+        {
             return Err(CmdError::Params("workspace root and directory must be local paths".into()));
         }
         if !directory_path.starts_with(root_path) {
-            return Err(CmdError::Params("directory is outside the configured workspace root".into()));
+            return Err(CmdError::Params(
+                "directory is outside the configured workspace root".into(),
+            ));
         }
         crate::file_access::check_read(root).map_err(CmdError::Failed)?;
         crate::file_access::check_read(path).map_err(CmdError::Failed)?;
