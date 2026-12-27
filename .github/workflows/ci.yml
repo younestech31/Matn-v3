@@ -139,3 +139,34 @@ jobs:
             git commit -m "style: cargo fmt"
             git push
           fi
+
+  # Diagnostic only (dispatch): runs the same cargo check as the Check job
+  # and commits the output to ci-diagnostics.txt on the branch, because job
+  # logs are unreachable from the authoring sandbox. Delete after use.
+  diagnostics:
+    name: Diagnostics (dispatch only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust
+        uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: 1.95.0
+          components: rustfmt, clippy
+      - name: cargo check (output committed back)
+        shell: bash
+        run: |
+          cargo check -p wordcraft -p wordcraft-cli --locked 2>&1 | tee ci-diagnostics.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add ci-diagnostics.txt
+          if git diff --cached --quiet; then
+            echo "no diagnostics file change"
+          else
+            git commit -m "ci: diagnostics output (cargo check)"
+            git push
+          fi
