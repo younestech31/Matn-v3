@@ -133,7 +133,9 @@ mod tests {
         let before = std::fs::read_dir(&root).expect("read dir").count();
 
         let mut session = Session::new(Document::new());
-        let result = session.run("file.listDirectory", &json!({ "root": root, "path": root, "limit": MAX_DIRECTORY_ENTRIES })).expect("directory listing");
+        let result = session
+            .run("file.listDirectory", &json!({ "root": root, "path": root, "limit": MAX_DIRECTORY_ENTRIES }))
+            .expect("directory listing");
         let entries = result["entries"].as_array().expect("entries array");
         assert_eq!(entries.len(), 4);
         assert_eq!(result["truncated"], json!(false));
