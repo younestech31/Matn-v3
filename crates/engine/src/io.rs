@@ -1132,6 +1132,23 @@ pub(crate) fn remove_app_file(path: &std::path::Path) -> Result<(), String> {
     }
 }
 
+/// Delete the file at a user-given `path` through the write gate (approval
+/// pending/promotion cleanup and new-version compensation); a missing file is
+/// not an error.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn remove_file(path: &std::path::Path) -> Result<(), String> {
+    crate::file_access::check_write(&path.to_string_lossy())?;
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        other => other.map_err(|e| format!("{}: {e}", path.display())),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn remove_file(_path: &std::path::Path) -> Result<(), String> {
+    Ok(())
+}
+
 /// Write `bytes` to the file at `path`, inside the automation write root when there is one.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn write_file(path: &str, bytes: &[u8]) -> Result<(), String> {
