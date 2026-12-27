@@ -16,6 +16,26 @@ const MAX_DIRECTORY_ENTRIES: usize = 500;
 /// The ordinary page size for File › Open.
 const DEFAULT_DIRECTORY_ENTRIES: usize = 200;
 
+#[cfg(not(target_arch = "wasm32"))]
+fn is_network_location(path: &str) -> bool {
+    if path.starts_with(r"\\?\") {
+        path.to_ascii_uppercase().starts_with(r"\\?\UNC\")
+    } else {
+        path.starts_with(r"\\") || path.starts_with("//")
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn display_path(path: &Path) -> String {
+    let value = path.to_string_lossy();
+    if let Some(local) = value.strip_prefix(r"\\?\")
+        && local.as_bytes().get(1) == Some(&b':')
+    {
+        return local.to_string();
+    }
+    value.into_owned()
+}
+
 /// List one folder through WordCraft's existing file-access gateway.
 pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResult {
     let root = p::req_str(params, "root")?;
@@ -36,11 +56,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         // Reject obvious network paths and lexical escapes before touching the filesystem.
         let root_path = Path::new(root);
         let directory_path = Path::new(path);
-        if root.starts_with(r"\\")
-            || root.starts_with("//")
-            || path.starts_with(r"\\")
-            || path.starts_with("//")
-        {
+        if is_network_location(root) || is_network_location(path) {
             return Err(CmdError::Params("workspace root and directory must be local paths".into()));
         }
         if !directory_path.starts_with(root_path) {
@@ -68,7 +84,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
             return Err(CmdError::Params("workspace root must be a directory".into()));
         }
         let root_text = root.to_string_lossy();
-        if root_text.starts_with(r"\\") || root_text.starts_with("//") {
+        if is_network_location(&root_text) {
             return Err(CmdError::Params("workspace root cannot be a network location".into()));
         }
         let directory = std::fs::canonicalize(directory_path).map_err(|e| {
@@ -92,7 +108,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
             .map(|entry| {
                 json!({
                     "name": entry.name,
-                    "path": entry.path.to_string_lossy(),
+                    "path": display_path(&entry.path),
                     "kind": if entry.dir { "directory" } else { "file" },
                     "size": entry.len,
                     "modified": entry.modified,
@@ -100,8 +116,8 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
             })
             .collect();
         Ok(json!({
-            "root": root.to_string_lossy(),
-            "path": directory.to_string_lossy(),
+            "root": display_path(&root),
+            "path": display_path(&directory),
             "entries": items,
             "limit": limit,
             "truncated": truncated,
