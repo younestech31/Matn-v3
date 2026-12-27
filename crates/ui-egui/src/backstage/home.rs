@@ -216,7 +216,7 @@ fn load_office_explorer(app: &mut WordApp) {
         }
         Err(error) => {
             state.entries.clear();
-            state.error = Some(error);
+            state.error = Some(error.to_string());
             state.loaded = true;
         }
     }
