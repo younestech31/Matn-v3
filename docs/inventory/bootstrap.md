@@ -159,3 +159,14 @@ aggregator job (`needs` + `if: always()`) as the required check.
 Measurement protocol: compare the median of warm runs against the pre-cache
 median (~32.5 min over the last four main runs: 26.2 / 32.5 / 32.6 / 32.8).
 A single run is not evidence; run-to-run variance is several minutes.
+
+Measured warm results (2026-12-27): after the first main save (run
+`52077436693`, cache 1614 MB), three warm runs measured 6.5 min (PR #13),
+8.0 min (main post-merge `52082268804`) and 9.8 min (PR #13 rerun) — median
+**8.0 min vs the pre-cache median of ~32.5 min (~4×)**. Warm per-step
+medians: cache restore ~0.8 min, desktop/CLI check ~0.8 min (was 11.8),
+test compile ~5.3 min (was 20.0 — workspace crates rebuild, since rust-cache
+does not store them by default), test execution ~0.1 min. The remaining
+compile time is workspace code; further gains would need job splitting
+(deferred, with an aggregator required-check) or caching workspace crates
+(cache-size and invalidation risk — revisit only if the median regresses).
