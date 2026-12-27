@@ -37,9 +37,21 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
 
     #[cfg(not(target_arch = "wasm32"))]
     {
+        // Reject obvious network paths and lexical escapes before touching the filesystem.
+        let root_path = Path::new(root);
+        let directory_path = Path::new(path);
+        if root.starts_with(r"\\") || root.starts_with("//") || path.starts_with(r"\\") || path.starts_with("//") {
+            return Err(CmdError::Params("workspace root and directory must be local paths".into()));
+        }
+        if !directory_path.starts_with(root_path) {
+            return Err(CmdError::Params("directory is outside the configured workspace root".into()));
+        }
+        crate::file_access::check_read(root).map_err(CmdError::Failed)?;
+        crate::file_access::check_read(path).map_err(CmdError::Failed)?;
+
         // Canonicalize both paths before listing: lexical `..` segments and links
         // must not let the File explorer leave its explicitly configured workspace.
-        let root = std::fs::canonicalize(Path::new(root)).map_err(|e| {
+        let root = std::fs::canonicalize(root_path).map_err(|e| {
             CmdError::Failed(format!("{}: {e}", Path::new(root).display()))
         })?;
         if !root.is_dir() {
@@ -49,7 +61,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         if root_text.starts_with(r"\\") || root_text.starts_with("//") {
             return Err(CmdError::Params("workspace root cannot be a network location".into()));
         }
-        let directory = std::fs::canonicalize(Path::new(path)).map_err(|e| {
+        let directory = std::fs::canonicalize(directory_path).map_err(|e| {
             CmdError::Failed(format!("{}: {e}", Path::new(path).display()))
         })?;
         if !directory.starts_with(&root) {
