@@ -512,8 +512,7 @@ fn set_tafqit_fields_locked(doc: &mut Document, locked: bool) {
     let ranges = doc.control_ranges(StoryRef::Body);
     for r in &ranges {
         let a = r.content_start();
-        let paths: Vec<_> = doc.paths_between(&a, &r.end).collect();
-        for path in paths {
+        for path in doc.paths_between(&a, &r.end) {
             if let Ok(p) = doc.para_mut(a.story, &path) {
                 for o in p.objects.iter_mut() {
                     if let InlineObject::Field { instr, locked: l, .. } = o
@@ -931,7 +930,7 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
                 db_path.display()
             )));
         }
-        let mut db = office::Office::open(&db_path)
+        let db = office::Office::open(&db_path)
             .map_err(|e| CmdError::Failed(format!("matn.newVersion: cannot open the office database {}: {e}", db_path.display())))?;
         let contract = db.find_contract(reference).map_err(CmdError::Failed)?.ok_or_else(|| {
             CmdError::Failed(format!(
