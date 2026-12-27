@@ -5,7 +5,7 @@
 //! file commands, and is bounded so a large folder cannot monopolize a UI frame.
 
 #[cfg(not(target_arch = "wasm32"))]
-use std::path::Path;
+use std::path::{Component, Path};
 
 use serde_json::{Value, json};
 
@@ -50,6 +50,14 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         if !directory_path.starts_with(root_path) {
             return Err(CmdError::Params(
                 "directory is outside the configured workspace root".into(),
+            ));
+        }
+        if directory_path
+            .strip_prefix(root_path)
+            .is_ok_and(|relative| relative.components().any(|part| part == Component::ParentDir))
+        {
+            return Err(CmdError::Params(
+                "directory path cannot contain parent-directory segments".into(),
             ));
         }
         crate::file_access::check_read(root).map_err(CmdError::Failed)?;
