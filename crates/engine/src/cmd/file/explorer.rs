@@ -29,7 +29,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
 
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (path, limit);
+        let _ = (root, path, limit);
         return Err(CmdError::Failed(
             "local directory listing is available on the Windows desktop only".into(),
         ));
@@ -44,6 +44,10 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         })?;
         if !root.is_dir() {
             return Err(CmdError::Params("workspace root must be a directory".into()));
+        }
+        let root_text = root.to_string_lossy();
+        if root_text.starts_with(r"\\") || root_text.starts_with("//") {
+            return Err(CmdError::Params("workspace root cannot be a network location".into()));
         }
         let directory = std::fs::canonicalize(Path::new(path)).map_err(|e| {
             CmdError::Failed(format!("{}: {e}", Path::new(path).display()))
