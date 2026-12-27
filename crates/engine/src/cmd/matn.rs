@@ -876,8 +876,8 @@ fn approve_finish(
 /// in the office SQLite sidecar (one transaction), and only then are the bytes
 /// promoted to the final path — so a failure leaves no approved-labelled final
 /// file without its record (and a promotion failure compensates the record).
-/// The document carries the contract id, attestation number, signer, time and
-/// revision — never the final hash.
+/// The document carries only the locator (contract id + revision) naming its
+/// office row — never the approval facts, and never the final hash.
 fn approve(s: &mut Session, v: &Value) -> CmdResult {
     // YOU-210: approval state comes from the office record, never a property.
     match s.matn_freeze(p::str(v, "office")) {

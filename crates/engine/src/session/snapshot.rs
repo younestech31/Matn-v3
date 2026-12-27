@@ -126,6 +126,8 @@ impl Session {
             rev: _,
             protect_facts: _,
             format_state: _,
+            // Keyed by the document's office locator: not document content.
+            matn_freeze_cache: _,
             text_box_anchor_reads: _,
             text_box_anchor_epoch: _,
             cache: _,
