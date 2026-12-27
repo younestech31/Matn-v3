@@ -4,6 +4,7 @@
 //! itself. Listing goes through the same engine I/O and file-access gateway as other
 //! file commands, and is bounded so a large folder cannot monopolize a UI frame.
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -33,7 +34,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
     {
         let (mut entries, truncated) = crate::io::list_dir(Path::new(path), limit as usize).map_err(CmdError::Failed)?;
         // Keep the familiar Explorer grouping: folders first, then files; within each
-        // group sort case-insensitively with the original name as a deterministic tie-break.
+        // group sort case-insensitively with the original name as a stable tie-break.
         entries.sort_by(|a, b| {
             b.dir.cmp(&a.dir)
                 .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
