@@ -22,17 +22,13 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
     let path = p::req_str(params, "path")?;
     let limit = p::u64(params, "limit").unwrap_or(DEFAULT_DIRECTORY_ENTRIES as u64);
     if !(1..=MAX_DIRECTORY_ENTRIES as u64).contains(&limit) {
-        return Err(CmdError::Params(format!(
-            "limit must be between 1 and {MAX_DIRECTORY_ENTRIES}"
-        )));
+        return Err(CmdError::Params(format!("limit must be between 1 and {MAX_DIRECTORY_ENTRIES}")));
     }
 
     #[cfg(target_arch = "wasm32")]
     {
         let _ = (root, path, limit);
-        return Err(CmdError::Failed(
-            "local directory listing is available on the Windows desktop only".into(),
-        ));
+        return Err(CmdError::Failed("local directory listing is available on the Windows desktop only".into()));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -82,8 +78,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
             return Err(CmdError::Params("directory is outside the configured workspace root".into()));
         }
 
-        let (mut entries, truncated) =
-            crate::io::list_dir(&directory, limit as usize).map_err(CmdError::Failed)?;
+        let (mut entries, truncated) = crate::io::list_dir(&directory, limit as usize).map_err(CmdError::Failed)?;
         // A symlink inside the workspace can point elsewhere. Keep only entries whose
         // resolved targets still lie below the configured root.
         entries.retain(|entry| {
@@ -91,11 +86,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         });
         // Keep the familiar Explorer grouping: folders first, then files; within each
         // group sort case-insensitively with the original name as a stable tie-break.
-        entries.sort_by(|a, b| {
-            b.dir.cmp(&a.dir)
-                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-                .then_with(|| a.name.cmp(&b.name))
-        });
+        entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
         let items: Vec<Value> = entries
             .into_iter()
             .map(|entry| {
@@ -126,14 +117,8 @@ mod tests {
     use wordcraft_doc::Document;
 
     fn fixture(name: &str) -> std::path::PathBuf {
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock after epoch")
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!(
-            "matn-directory-list-{name}-{}-{stamp}",
-            std::process::id()
-        ));
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock after epoch").as_nanos();
+        let root = std::env::temp_dir().join(format!("matn-directory-list-{name}-{}-{stamp}", std::process::id()));
         std::fs::create_dir_all(&root).expect("fixture directory");
         root
     }
@@ -148,12 +133,7 @@ mod tests {
         let before = std::fs::read_dir(&root).expect("read dir").count();
 
         let mut session = Session::new(Document::new());
-        let result = session
-            .run(
-                "file.listDirectory",
-                &json!({ "root": root, "path": root, "limit": MAX_DIRECTORY_ENTRIES }),
-            )
-            .expect("directory listing");
+        let result = session.run("file.listDirectory", &json!({ "root": root, "path": root, "limit": MAX_DIRECTORY_ENTRIES })).expect("directory listing");
         let entries = result["entries"].as_array().expect("entries array");
         assert_eq!(entries.len(), 4);
         assert_eq!(result["truncated"], json!(false));
@@ -166,11 +146,7 @@ mod tests {
         assert_eq!(entries[2]["name"], json!("Alpha.docx"));
         assert_eq!(entries[3]["name"], json!("zeta.docx"));
         assert!(entries.iter().all(|entry| entry["path"].is_string()));
-        assert_eq!(
-            std::fs::read_dir(&root).expect("still readable").count(),
-            before,
-            "listing does not mutate the folder"
-        );
+        assert_eq!(std::fs::read_dir(&root).expect("still readable").count(), before, "listing does not mutate the folder");
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
@@ -183,21 +159,12 @@ mod tests {
         let before = std::fs::read_dir(&root).expect("read dir").count();
 
         let mut session = Session::new(Document::new());
-        let result = session
-            .run(
-                "file.listDirectory",
-                &json!({ "root": root, "path": root, "limit": 3 }),
-            )
-            .expect("directory listing");
+        let result = session.run("file.listDirectory", &json!({ "root": root, "path": root, "limit": 3 })).expect("directory listing");
         let entries = result["entries"].as_array().expect("entries array");
         assert_eq!(entries.len(), 3);
         assert_eq!(result["limit"], json!(3));
         assert_eq!(result["truncated"], json!(true));
-        assert_eq!(
-            std::fs::read_dir(&root).expect("still readable").count(),
-            before,
-            "listing does not mutate the folder"
-        );
+        assert_eq!(std::fs::read_dir(&root).expect("still readable").count(), before, "listing does not mutate the folder");
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
@@ -208,16 +175,9 @@ mod tests {
         let denied = root.join("denied");
         std::fs::create_dir(&allowed).expect("allowed folder");
         std::fs::create_dir(&denied).expect("denied folder");
-        let roots = crate::file_access::AutomationRoots::new(Some(&allowed), None)
-            .expect("roots configured")
-            .expect("read root");
+        let roots = crate::file_access::AutomationRoots::new(Some(&allowed), None).expect("roots configured").expect("read root");
         let mut session = Session::new(Document::new());
-        let result = crate::file_access::confine(Some(&roots), || {
-            session.run(
-                "file.listDirectory",
-                &json!({ "root": root, "path": denied }),
-            )
-        });
+        let result = crate::file_access::confine(Some(&roots), || session.run("file.listDirectory", &json!({ "root": root, "path": denied })));
         assert!(result.is_err(), "listing outside the automation root must be refused");
         std::fs::remove_dir_all(root).expect("cleanup");
     }
@@ -230,10 +190,7 @@ mod tests {
         std::fs::create_dir(&workspace).expect("workspace");
         std::fs::create_dir(&sibling).expect("sibling");
         let mut session = Session::new(Document::new());
-        let result = session.run(
-            "file.listDirectory",
-            &json!({ "root": workspace, "path": sibling }),
-        );
+        let result = session.run("file.listDirectory", &json!({ "root": workspace, "path": sibling }));
         assert!(result.is_err(), "a sibling directory is outside the workspace");
         std::fs::remove_dir_all(root).expect("cleanup");
     }
@@ -243,10 +200,7 @@ mod tests {
         let root = fixture("limit");
         let mut session = Session::new(Document::new());
         for limit in [0, (MAX_DIRECTORY_ENTRIES as u64) + 1] {
-            let result = session.run(
-                "file.listDirectory",
-                &json!({ "root": root, "path": root, "limit": limit }),
-            );
+            let result = session.run("file.listDirectory", &json!({ "root": root, "path": root, "limit": limit }));
             assert!(result.is_err(), "limit {limit} must be refused");
         }
         std::fs::remove_dir_all(root).expect("cleanup");
