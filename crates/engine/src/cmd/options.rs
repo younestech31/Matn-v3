@@ -407,7 +407,7 @@ pub fn use_dictionaries_folder(folder: Option<&str>) {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_home, file_setting_in, home_from};
+    use super::{expand_home, file_setting_in, folder_setting, home_from};
     use std::ffi::OsString;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -490,4 +490,25 @@ mod tests {
         }
         dir.remove().unwrap();
     }
+    #[test]
+    fn office_workspace_root_accepts_existing_local_folder_and_rejects_relative_path() {
+        let dir = std::env::temp_dir().join(format!(
+            "wc-office-workspace-setting-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+        ));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.to_string_lossy().into_owned();
+
+        assert_eq!(
+            folder_setting("officeWorkspaceRoot", &path, true).unwrap().as_deref(),
+            Some(path.as_str())
+        );
+        assert!(folder_setting("officeWorkspaceRoot", "relative/workspace", true).is_err());
+        #[cfg(windows)]
+        assert!(folder_setting("officeWorkspaceRoot", r"\\server\share", true).is_err());
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
 }
