@@ -24,7 +24,7 @@ use craft::ui::table::Table;
 use egui::Ui;
 use serde_json::json;
 
-use super::{HOME_TEMPLATES, TEMPLATES, TemplateThumbs, error_line, heading, label, open_recent};
+use super::{HOME_TEMPLATES, TEMPLATES, TemplateThumbs, error_line, heading, label, open_recent, subheading};
 use crate::WordApp;
 
 /// A template card for each of `list` (display label, `file.new` id), named in the interface language.
@@ -154,8 +154,215 @@ pub(super) fn open(ui: &mut Ui, app: &mut WordApp) {
     if let Some(error) = app.backstage_state.open_error.clone() {
         error_line(ui, &error);
     }
+    office_explorer(ui, app);
     let actions = recent_list(ui, app);
     run_actions(app, actions);
+}
+
+
+/// Load the current workspace folder only when its root or path has changed, or when
+/// the user explicitly refreshes. Filesystem access stays in the engine command.
+fn load_office_explorer(app: &mut WordApp) {
+    let configured_root = app.session.prefs.office_workspace_root.clone();
+    {
+        let state = &mut app.backstage_state.office_explorer;
+        if state.configured_root != configured_root {
+            state.configured_root = configured_root.clone();
+            state.canonical_root = None;
+            state.current_path = configured_root.clone();
+            state.entries.clear();
+            state.error = None;
+            state.truncated = false;
+            state.loaded = false;
+        }
+        if configured_root.is_none() || state.loaded {
+            return;
+        }
+    }
+
+    let (root, path) = {
+        let state = &app.backstage_state.office_explorer;
+        let root = state.canonical_root.clone().or_else(|| state.configured_root.clone());
+        let path = state.current_path.clone().or_else(|| state.configured_root.clone());
+        let (Some(root), Some(path)) = (root, path) else { return };
+        (root, path)
+    };
+
+    let result = app.session.run(
+        "file.listDirectory",
+        &json!({ "root": root, "path": path, "limit": 200 }),
+    );
+    let state = &mut app.backstage_state.office_explorer;
+    match result {
+        Ok(value) => {
+            let canonical_root = value
+                .get("root")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(&root)
+                .to_string();
+            let current_path = value
+                .get("path")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or(&path)
+                .to_string();
+            let entries = value
+                .get("entries")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| {
+                    Some(super::OfficeExplorerEntry {
+                        name: entry.get("name")?.as_str()?.to_string(),
+                        path: entry.get("path")?.as_str()?.to_string(),
+                        directory: entry.get("kind")?.as_str()? == "directory",
+                        size: entry.get("size").and_then(serde_json::Value::as_u64).unwrap_or(0),
+                    })
+                })
+                .collect();
+            state.canonical_root = Some(canonical_root);
+            state.current_path = Some(current_path);
+            state.entries = entries;
+            state.truncated = value.get("truncated").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            state.error = None;
+            state.loaded = true;
+        }
+        Err(error) => {
+            state.entries.clear();
+            state.error = Some(error);
+            state.loaded = true;
+        }
+    }
+}
+
+/// Word-style Office Explorer embedded in File › Open. The WordCraft picker and Recent
+/// list remain available; choosing a listed document still opens through WordCraft's
+/// normal open flow and unsaved-changes guard.
+fn office_explorer(ui: &mut Ui, app: &mut WordApp) {
+    load_office_explorer(app);
+
+    let configured_root = app.session.prefs.office_workspace_root.clone();
+    subheading(ui, "Office workspace");
+
+    if configured_root.is_none() {
+        let _ = Text::new(label("Choose a local office folder to browse its contracts here.")).show(ui);
+        if clicked(&Button::new(label("Configure Office workspace…")).id_salt("office-explorer-configure").show(ui)) {
+            let _ = app.run("file.options", json!({ "pane": "advanced" }));
+        }
+        return;
+    }
+
+    let mut navigate_to: Option<String> = None;
+    let mut open_file: Option<String> = None;
+    let mut refresh = false;
+    let mut change_workspace = false;
+    {
+        let state = &mut app.backstage_state.office_explorer;
+        let root = state.canonical_root.as_deref().or(state.configured_root.as_deref()).unwrap_or_default();
+        let current = state.current_path.as_deref().unwrap_or(root);
+        let _ = super::Row::new().fill_width().gap(Gap::Tight).show(ui, |ui, _| {
+            if clicked(&Button::new(label("Up")).id_salt("office-explorer-up").enabled(current != root).show(ui)) {
+                navigate_to = std::path::Path::new(current)
+                    .parent()
+                    .filter(|parent| parent.starts_with(root))
+                    .map(|parent| parent.to_string_lossy().into_owned());
+            }
+            if clicked(&Button::new(label("Refresh")).id_salt("office-explorer-refresh").show(ui)) {
+                refresh = true;
+            }
+            if clicked(&Button::new(label("Change workspace…")).id_salt("office-explorer-change-workspace").show(ui)) {
+                change_workspace = true;
+            }
+        });
+
+        let direction = if crate::i18n::current().rtl() {
+            craft::i18n::Direction::Rtl
+        } else {
+            craft::i18n::Direction::Ltr
+        };
+        let shown_path = craft::i18n::path(current, direction);
+        let _ = Text::new(tl!("Folder: {path}").replace("{path}", &shown_path)).shade(Shade::Muted).show(ui);
+
+        let _ = egui::TextEdit::singleline(&mut state.query)
+            .hint_text(tl!("Search this folder").to_string())
+            .desired_width(ui.available_width().min(420.0))
+            .show(ui);
+
+        if let Some(error) = state.error.clone() {
+            error_line(ui, &error);
+        } else {
+            let query = state.query.trim().to_lowercase();
+            let visible: Vec<_> = state
+                .entries
+                .iter()
+                .filter(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query))
+                .cloned()
+                .collect();
+
+            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                egui::Grid::new("office-explorer-entries").striped(true).show(ui, |ui| {
+                    ui.label(tl!("Name"));
+                    ui.label(tl!("Type"));
+                    ui.label(tl!("Size"));
+                    ui.end_row();
+
+                    for entry in &visible {
+                        let title = if entry.directory {
+                            format!("📁 {}", entry.name)
+                        } else {
+                            format!("📄 {}", entry.name)
+                        };
+                        if ui.link(title).clicked() {
+                            if entry.directory {
+                                navigate_to = Some(entry.path.clone());
+                            } else {
+                                open_file = Some(entry.path.clone());
+                            }
+                        }
+                        ui.label(if entry.directory { tl!("Folder") } else { tl!("File") });
+                        ui.label(if entry.directory { String::new() } else { format!("{} B", entry.size) });
+                        ui.end_row();
+                    }
+                });
+            });
+
+            if visible.is_empty() {
+                let message = if state.entries.is_empty() {
+                    "This folder is empty."
+                } else {
+                    "No items match your search."
+                };
+                let _ = Text::new(label(message)).shade(Shade::Muted).show(ui);
+            }
+            if state.truncated {
+                let _ = Text::new(label("Only the first 200 items are shown. Use WordCraft's browser to browse the rest."))
+                    .shade(Shade::Muted)
+                    .show(ui);
+            }
+        }
+    }
+
+    if refresh {
+        app.backstage_state.office_explorer.loaded = false;
+        app.backstage_state.office_explorer.error = None;
+        load_office_explorer(app);
+    }
+    if change_workspace {
+        let _ = app.run("file.options", json!({ "pane": "advanced" }));
+    }
+    if let Some(path) = navigate_to {
+        let state = &mut app.backstage_state.office_explorer;
+        state.current_path = Some(path);
+        state.loaded = false;
+        state.error = None;
+        load_office_explorer(app);
+    }
+    if let Some(path) = open_file {
+        let failed = open_recent(app, &path).err();
+        if failed.is_none() {
+            app.canvas.focus_page_after_pass();
+        }
+        app.backstage_state.open_error = failed;
+    }
 }
 
 fn recent_list(ui: &mut Ui, app: &mut WordApp) -> Vec<StartAction> {
