@@ -18,11 +18,7 @@ const DEFAULT_DIRECTORY_ENTRIES: usize = 200;
 
 #[cfg(not(target_arch = "wasm32"))]
 fn is_network_location(path: &str) -> bool {
-    if path.starts_with(r"\\?\") {
-        path.to_ascii_uppercase().starts_with(r"\\?\UNC\")
-    } else {
-        path.starts_with(r"\\") || path.starts_with("//")
-    }
+    if path.starts_with(r"\\?\") { path.to_ascii_uppercase().starts_with(r"\\?\UNC\") } else { path.starts_with(r"\\") || path.starts_with("//") }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -60,26 +56,17 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
             return Err(CmdError::Params("workspace root and directory must be local paths".into()));
         }
         if !directory_path.starts_with(root_path) {
-            return Err(CmdError::Params(
-                "directory is outside the configured workspace root".into(),
-            ));
+            return Err(CmdError::Params("directory is outside the configured workspace root".into()));
         }
-        if directory_path
-            .strip_prefix(root_path)
-            .is_ok_and(|relative| relative.components().any(|part| part == Component::ParentDir))
-        {
-            return Err(CmdError::Params(
-                "directory path cannot contain parent-directory segments".into(),
-            ));
+        if directory_path.strip_prefix(root_path).is_ok_and(|relative| relative.components().any(|part| part == Component::ParentDir)) {
+            return Err(CmdError::Params("directory path cannot contain parent-directory segments".into()));
         }
         crate::file_access::check_read(root).map_err(CmdError::Failed)?;
         crate::file_access::check_read(path).map_err(CmdError::Failed)?;
 
         // Canonicalize both paths before listing: lexical `..` segments and links
         // must not let the File explorer leave its explicitly configured workspace.
-        let root = std::fs::canonicalize(root_path).map_err(|e| {
-            CmdError::Failed(format!("{}: {e}", Path::new(root).display()))
-        })?;
+        let root = std::fs::canonicalize(root_path).map_err(|e| CmdError::Failed(format!("{}: {e}", Path::new(root).display())))?;
         if !root.is_dir() {
             return Err(CmdError::Params("workspace root must be a directory".into()));
         }
@@ -87,9 +74,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         if is_network_location(&root_text) {
             return Err(CmdError::Params("workspace root cannot be a network location".into()));
         }
-        let directory = std::fs::canonicalize(directory_path).map_err(|e| {
-            CmdError::Failed(format!("{}: {e}", Path::new(path).display()))
-        })?;
+        let directory = std::fs::canonicalize(directory_path).map_err(|e| CmdError::Failed(format!("{}: {e}", Path::new(path).display())))?;
         if !directory.starts_with(&root) {
             return Err(CmdError::Params("directory is outside the configured workspace root".into()));
         }
@@ -97,9 +82,7 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         let (mut entries, truncated) = crate::io::list_dir(&directory, limit as usize).map_err(CmdError::Failed)?;
         // A symlink inside the workspace can point elsewhere. Keep only entries whose
         // resolved targets still lie below the configured root.
-        entries.retain(|entry| {
-            std::fs::canonicalize(&entry.path).is_ok_and(|resolved| resolved.starts_with(&root))
-        });
+        entries.retain(|entry| std::fs::canonicalize(&entry.path).is_ok_and(|resolved| resolved.starts_with(&root)));
         // Keep the familiar Explorer grouping: folders first, then files; within each
         // group sort case-insensitively with the original name as a stable tie-break.
         entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
@@ -149,9 +132,8 @@ mod tests {
         let before = std::fs::read_dir(&root).expect("read dir").count();
 
         let mut session = Session::new(Document::new());
-        let result = session
-            .run("file.listDirectory", &json!({ "root": root, "path": root, "limit": MAX_DIRECTORY_ENTRIES }))
-            .expect("directory listing");
+        let result =
+            session.run("file.listDirectory", &json!({ "root": root, "path": root, "limit": MAX_DIRECTORY_ENTRIES })).expect("directory listing");
         let entries = result["entries"].as_array().expect("entries array");
         assert_eq!(entries.len(), 4);
         assert_eq!(result["truncated"], json!(false));
@@ -165,12 +147,7 @@ mod tests {
         assert_eq!(entries[3]["name"], json!("zeta.docx"));
         assert!(entries.iter().all(|entry| entry["path"].is_string()));
         let child_path = entries[0]["path"].as_str().expect("folder path");
-        let nested = session
-            .run(
-                "file.listDirectory",
-                &json!({ "root": root, "path": child_path }),
-            )
-            .expect("browse into a listed folder");
+        let nested = session.run("file.listDirectory", &json!({ "root": root, "path": child_path })).expect("browse into a listed folder");
         assert_eq!(nested["entries"].as_array().map(Vec::len), Some(0));
         assert_eq!(std::fs::read_dir(&root).expect("still readable").count(), before, "listing does not mutate the folder");
         std::fs::remove_dir_all(root).expect("cleanup");
