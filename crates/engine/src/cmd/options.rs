@@ -23,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("file.options", "Options", "File", options)
             .params(
-                r#"{"pane"?: "general|display|proofing|save|language|accessibility|advanced|agents", "author"?: string, "initials"?: string, "units"?: "inches|centimeters|millimeters|points|picas|auto" (auto: the region's), "region"?: string (a locale tag like pl-PL, saved: the paper File › New starts on, the default units and the decimal separator; auto: the system's), "typingReplacesSelection"?: bool, "pasteAdjustsSpacing"?: bool (paste adds the missing space after . ! ? before pasted words; default on), "insertKeyOvertype"?: bool, "skipBlankListParagraphs"?: bool, "overtype"?: bool, "marks"?: {"tabs"?: bool, "spaces"?: bool, "paragraphs"?: bool, "hidden"?: bool}, "checkSpelling"?: bool, "markGrammar"?: bool, "ignoreUppercase"?: bool, "ignoreNumbers"?: bool, "ignoreInternet"?: bool, "dictionariesFolder"?: string (a folder of Hunspell .aff/.dic files searched first, saved; auto: clear the configured folder), "customDictionary"?: string (a custom-word dictionary file like custom.dic, saved; auto: the default custom-dictionary.txt in the settings folder), "userTemplatesFolder"?: string (the folder File › New lists personal templates from, saved; auto: the app's own Templates folder; not a network folder), "defaultFileLocation"?: string (fallback folder for Open and Save As, saved; a remembered folder takes priority; auto: clear the fallback; local folder only), "addWords"?: [string], "removeWords"?: [string]} — with any setting it changes them and opens nothing; without, it opens File › Options (at `pane`). Returns the settings."#,
+                r#"{"pane"?: "general|display|proofing|save|language|accessibility|advanced|agents", "author"?: string, "initials"?: string, "units"?: "inches|centimeters|millimeters|points|picas|auto" (auto: the region's), "region"?: string (a locale tag like pl-PL, saved: the paper File › New starts on, the default units and the decimal separator; auto: the system's), "typingReplacesSelection"?: bool, "pasteAdjustsSpacing"?: bool (paste adds the missing space after . ! ? before pasted words; default on), "insertKeyOvertype"?: bool, "skipBlankListParagraphs"?: bool, "overtype"?: bool, "marks"?: {"tabs"?: bool, "spaces"?: bool, "paragraphs"?: bool, "hidden"?: bool}, "checkSpelling"?: bool, "markGrammar"?: bool, "ignoreUppercase"?: bool, "ignoreNumbers"?: bool, "ignoreInternet"?: bool, "dictionariesFolder"?: string (a folder of Hunspell .aff/.dic files searched first, saved; auto: clear the configured folder), "customDictionary"?: string (a custom-word dictionary file like custom.dic, saved; auto: the default custom-dictionary.txt in the settings folder), "userTemplatesFolder"?: string (the folder File › New lists personal templates from, saved; auto: the app's own Templates folder; not a network folder), "defaultFileLocation"?: string (fallback folder for Open and Save As, saved; a remembered folder takes priority; auto: clear the fallback; local folder only), "officeWorkspaceRoot"?: string (the explicit local root for Matn's Office Explorer in File > Open; auto: clear; separate from the dialog start folder), "addWords"?: [string], "removeWords"?: [string]} — with any setting it changes them and opens nothing; without, it opens File › Options (at `pane`). Returns the settings."#,
             )
             .pure(),
         CommandSpec::new("text.overtype", "Overtype", "File › Options › Advanced", |s, v| {
@@ -149,6 +149,12 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::String(f)) => Some(folder_setting("defaultFileLocation", f, true)?),
         Some(_) => return Err(CmdError::Params("`defaultFileLocation` must be a folder path, or auto".into())),
     };
+    let office_workspace_root = match v.get("officeWorkspaceRoot") {
+        None | Some(Value::Null) => None,
+        // The workspace is a local office boundary, not a mapped/network drive or a dialog default.
+        Some(Value::String(f)) => Some(folder_setting("officeWorkspaceRoot", f, true)?),
+        Some(_) => return Err(CmdError::Params("`officeWorkspaceRoot` must be a folder path, or auto".into())),
+    };
     let mut flag_values = Vec::new();
     for (k, f) in flags() {
         if let Some(b) = bool_param(v, k)? {
@@ -179,6 +185,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         || custom_dictionary.is_some()
         || templates_folder.is_some()
         || default_location.is_some()
+        || office_workspace_root.is_some()
         || !flag_values.is_empty()
         || !mark_values.is_empty()
         || check_spelling.is_some()
@@ -215,6 +222,9 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
     }
     if let Some(f) = default_location {
         s.prefs.default_file_location = f;
+    }
+    if let Some(f) = office_workspace_root {
+        s.prefs.office_workspace_root = f;
     }
     for (f, b) in flag_values {
         *f(&mut s.prefs) = b;
@@ -275,6 +285,7 @@ pub fn current(s: &Session) -> Value {
         "dictionariesFolder": pr.dictionaries_folder,
         "userTemplatesFolder": pr.user_templates_folder,
         "defaultFileLocation": pr.default_file_location,
+        "officeWorkspaceRoot": pr.office_workspace_root,
         "dictionaries": wordcraft_proof::installed_dictionaries()
             .into_iter()
             .map(|(lang, dic)| json!({"language": lang.tag(), "file": dic.map(|d| d.to_string_lossy().into_owned())}))
