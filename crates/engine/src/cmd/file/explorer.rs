@@ -21,7 +21,9 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
     let path = p::req_str(params, "path")?;
     let limit = p::u64(params, "limit").unwrap_or(DEFAULT_DIRECTORY_ENTRIES as u64);
     if !(1..=MAX_DIRECTORY_ENTRIES as u64).contains(&limit) {
-        return Err(CmdError::Params(format!("limit must be between 1 and {MAX_DIRECTORY_ENTRIES}")));
+        return Err(CmdError::Params(format!(
+            "limit must be between 1 and {MAX_DIRECTORY_ENTRIES}"
+        )));
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -134,7 +136,10 @@ mod tests {
         let root = fixture("limit");
         let mut session = Session::new(Document::new());
         for limit in [0, (MAX_DIRECTORY_ENTRIES as u64) + 1] {
-            let result = session.run("file.listDirectory", &json!({ "path": root, "limit": limit }));
+            let result = session.run(
+                "file.listDirectory",
+                &json!({ "path": root, "limit": limit }),
+            );
             assert!(result.is_err(), "limit {limit} must be refused");
         }
         std::fs::remove_dir_all(root).expect("cleanup");
