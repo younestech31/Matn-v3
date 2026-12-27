@@ -22,6 +22,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 image = { workspace = true }
 log = { workspace = true }
+# Gregorian calendar validation for the tafqit date wording (AGENTS.md rule 12).
+chrono = { workspace = true }
 
 [dev-dependencies]
 wordcraft-doc = { workspace = true, features = ["test-support"] }

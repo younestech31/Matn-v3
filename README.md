@@ -36,6 +36,7 @@ Matn-v3 forks WordCraft as the editor substrate; Matn features will bind to Word
 - قرارات التفقيط الحقلية والبصمة الخارجية وحارس الاعتماد: [docs/adr/0002-tafqit-fields-external-fingerprint.md](docs/adr/0002-tafqit-fields-external-fingerprint.md)
 - قرار إبقاء مستكشف ملفات المكتب داخل WordCraft File (Backstage): [docs/adr/0003-wordcraft-backstage-office-explorer.md](docs/adr/0003-wordcraft-backstage-office-explorer.md)
 - سياسة المزامنة مع upstream: [docs/upstream-sync.md](docs/upstream-sync.md)
+- دليل مشغّل Matn (الأوامر وقاعدة المكتب والاعتماد والتحقق): [docs/matn.md](docs/matn.md)
 
 ## الأصل
 

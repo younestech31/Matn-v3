@@ -43,6 +43,15 @@ pub(crate) fn set_author(s: &mut Session, v: &Value) -> CmdResult {
 
 /// Rename the current file in its directory, or name a document before its first save.
 fn rename(s: &mut Session, v: &Value) -> CmdResult {
+    // A Matn-approved (frozen) document's file must not move: the office record
+    // fingerprints it at its recorded path. `file.rename` is a pure command (it
+    // edits no content), so the Session freeze — which refuses mutations — does
+    // not reach it; refuse here, beside `matn.newVersion`, instead.
+    if crate::cmd::protect::is_approved(&s.doc) {
+        return Err(CmdError::Disabled(
+            "file.rename: the document is approved (frozen): use matn.newVersion to start a new revision".into(),
+        ));
+    }
     let name = p::req_str(v, "name")?.trim();
     if name.is_empty()
         || name.chars().count() > 200

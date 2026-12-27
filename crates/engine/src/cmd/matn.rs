@@ -42,6 +42,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use wordcraft_doc::control::{ControlLock, ControlRange};
 use wordcraft_doc::para::{InlineObject, OBJ};
 use wordcraft_doc::props::CharProps;
@@ -69,7 +70,7 @@ const CANT_EDIT: &str = "The contents of this content control can't be edited.";
 pub fn specs() -> Vec<CommandSpec> {
     const FILL: &str = r#"{"tag": string, "value": string}"#;
     const SET_AMOUNT: &str =
-        r#"{"tag": string, "value": string | number, "kind"?: "amount" | "area" | "count" | "date" | "year", "case"?: "nom" | "gen"}"#;
+        r#"{"tag": string, "value": string | number, "kind"?: "amount" | "area" | "count" | "date" | "year", "case"?: "nom" | "gen", "currency"?: string (phase 2 fixed: only the default Algerian dinar is accepted), "withNumbers"?: bool (false is refused: tafqit fields always show the words with the digits)}"#;
     const APPROVE: &str = r#"{"signer"?: string, "office"?: string (SQLite path), "path"?: string (approved file to write), "contractId"?: string, "type"?: string, "value"?: string | number (authorized value), "parties"?: [{"name": string, "role"?: string}], "manifestPath"?: string, "manifest"?: object}"#;
     const NEW_VERSION: &str = r#"{"path"?: string (new working copy), "office"?: string}"#;
     vec![
@@ -370,6 +371,7 @@ fn set_amount(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"tag": tag, "kind": kind, "source": source, "instr": instr, "display": display, "filled": ranges.len()}))
 }
 
+#[cfg(test)]
 fn save_docx(doc: &Document) -> Result<Vec<u8>, CmdError> {
     crate::io::save_bytes_opts("contract.docx", doc, &crate::io::ExportOptions::default()).map_err(CmdError::Failed)
 }
@@ -408,27 +410,60 @@ fn pending_path(target: &Path) -> PathBuf {
     target.with_file_name(format!("{stem}.pending.docx"))
 }
 
-/// The office path when the command must open (and possibly create) the sidecar.
-fn office_required(s: &Session, v: &Value, what: &str) -> Result<PathBuf, CmdError> {
-    office_path_opt(s, v).ok_or_else(|| {
-        CmdError::Params(format!("{what}: no office database configured (pass `office`, set MATN_OFFICE_PATH, or open the document from a file)"))
-    })
+/// Confinement for the office sidecar: the database (and its `-wal`/`-shm`
+/// siblings, which live beside it) must lie inside the automation roots when
+/// roots are in force, exactly like every other file a command reads or writes
+/// through the io gateway. Without roots this always passes. This closes the
+/// escape where an `office` param or `MATN_OFFICE_PATH` pointed the SQLite file
+/// outside the folders an agent was confined to.
+fn check_office(path: &Path, write: bool) -> Result<(), CmdError> {
+    let s = path.to_string_lossy();
+    let checked = if write { crate::file_access::check_write(&s) } else { crate::file_access::check_read(&s) };
+    checked.map_err(|e| CmdError::Failed(format!("matn: the office database {} is outside the automation roots: {e}", path.display())))
 }
 
-fn parse_parties(v: &Value) -> Vec<(String, String)> {
-    match v.get("parties").and_then(Value::as_array) {
-        Some(list) => list
-            .iter()
-            .filter_map(|p| match p {
-                Value::String(name) => Some((name.clone(), String::new())),
-                Value::Object(_) => {
-                    let name = p::str(p, "name")?;
-                    Some((name.to_string(), p::str(p, "role").unwrap_or("").to_string()))
-                }
-                _ => None,
-            })
-            .collect(),
-        None => Vec::new(),
+/// The office path when the command must open (and possibly create) the sidecar,
+/// confined to the automation roots for the access it needs.
+fn office_required(s: &Session, v: &Value, what: &str, write: bool) -> Result<PathBuf, CmdError> {
+    let path = office_path_opt(s, v).ok_or_else(|| {
+        CmdError::Params(format!("{what}: no office database configured (pass `office`, set MATN_OFFICE_PATH, or open the document from a file)"))
+    })?;
+    check_office(&path, write)?;
+    Ok(path)
+}
+
+fn parse_parties(v: &Value) -> Result<Vec<(String, String)>, CmdError> {
+    let bad = |e: String| CmdError::Params(format!("`parties`: {e}"));
+    let Some(raw) = v.get("parties") else { return Ok(Vec::new()) };
+    let Some(list) = raw.as_array() else {
+        return Err(bad("must be an array of party names or {\"name\", \"role\"} objects".into()));
+    };
+    let mut parties = Vec::with_capacity(list.len());
+    for (i, p) in list.iter().enumerate() {
+        match p {
+            Value::String(name) if !name.trim().is_empty() => parties.push((name.clone(), String::new())),
+            Value::String(_) => return Err(bad(format!("party {i} has an empty name"))),
+            Value::Object(_) => {
+                let name = p::str(p, "name")
+                    .map(str::trim)
+                    .filter(|n| !n.is_empty())
+                    .ok_or_else(|| bad(format!("party {i} has no `name`")))?;
+                parties.push((name.to_string(), p::str(p, "role").unwrap_or("").to_string()));
+            }
+            other => return Err(bad(format!("party {i} is a {}, expected a name or an object", other_type(other)))),
+        }
+    }
+    Ok(parties)
+}
+
+fn other_type(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
     }
 }
 
@@ -469,6 +504,29 @@ fn lock_controls(doc: &mut Document, tags: Option<&HashSet<String>>) {
             && let Some(c) = doc.control_mut(&r.start)
         {
             c.lock = ControlLock::SdtContentLocked;
+        }
+    }
+}
+
+/// Lock (or unlock) every Matn tafqit field object in the body: a locked field
+/// is skipped by `references.updateFields`, so the words frozen at approval
+/// cannot be recomputed away afterwards — the cached result is part of the
+/// fingerprinted bytes.
+fn set_tafqit_fields_locked(doc: &mut Document, locked: bool) {
+    let ranges = doc.control_ranges(StoryRef::Body);
+    for r in &ranges {
+        let a = r.content_start();
+        let paths: Vec<_> = doc.paths_between(&a, &r.end).collect();
+        for path in paths {
+            if let Ok(p) = doc.para_mut(a.story, &path) {
+                for o in p.objects.iter_mut() {
+                    if let InlineObject::Field { instr, locked: l, .. } = o
+                        && is_tafqit_instr(instr)
+                    {
+                        *l = locked;
+                    }
+                }
+            }
         }
     }
 }
@@ -517,17 +575,34 @@ fn parse_manifest(value: &Value) -> Result<Manifest, CmdError> {
                 .filter(|t| !t.trim().is_empty())
                 .ok_or_else(|| bad("a variable has no `tag`".into()))?
                 .to_string();
-            let kind = var.get("kind").and_then(Value::as_str).unwrap_or("text").to_string();
-            let genitive = var.get("case").and_then(Value::as_str).is_some_and(|c| c.eq_ignore_ascii_case("gen"));
+            let kind = var.get("kind").and_then(Value::as_str).unwrap_or("text").trim().to_ascii_lowercase();
+            if kind != "text" && !TAFQIT_KINDS.contains(&kind.as_str()) {
+                return Err(bad(format!("variable {tag}: unknown kind {kind:?} (text, amount, area, count, date, year)")));
+            }
+            let genitive = match var.get("case").and_then(Value::as_str) {
+                None => false,
+                Some(c) if c.trim().eq_ignore_ascii_case("gen") => true,
+                Some(c) if c.trim().eq_ignore_ascii_case("nom") || c.trim().is_empty() => false,
+                Some(c) => return Err(bad(format!("variable {tag}: unknown case {c:?} (nom or gen)"))),
+            };
             let mandatory = var.get("mandatory").and_then(Value::as_bool).or_else(|| var.get("required").and_then(Value::as_bool)).unwrap_or(true);
             Ok(ManifestVar { tag, kind, genitive, mandatory })
         })
         .collect::<Result<Vec<_>, CmdError>>()?;
-    let structures: HashSet<String> = value
-        .get("structures")
-        .and_then(Value::as_array)
-        .map(|arr| arr.iter().filter_map(|st| st.get("tag").and_then(Value::as_str).map(str::to_string)).collect())
-        .unwrap_or_default();
+    let structures: HashSet<String> = match value.get("structures") {
+        None => HashSet::new(),
+        Some(Value::Array(arr)) => arr
+            .iter()
+            .map(|st| {
+                st.get("tag")
+                    .and_then(Value::as_str)
+                    .filter(|tag| !tag.trim().is_empty())
+                    .map(str::to_string)
+                    .ok_or_else(|| bad("a structure has no `tag`".into()))
+            })
+            .collect::<Result<HashSet<String>, CmdError>>()?,
+        Some(_) => return Err(bad("`structures` must be a list of {\"tag\": string} objects".into())),
+    };
     Ok(Manifest { key: value.get("key").and_then(Value::as_str).unwrap_or("").to_string(), vars, structures })
 }
 
@@ -580,10 +655,28 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
                         problems.push(var.tag.clone());
                     }
                 } else if TAFQIT_KINDS.contains(&var.kind.as_str()) {
-                    let valid =
-                        occ.iter().all(|r| control_field(&s.doc, r).is_some_and(|(instr, _)| tafqit_field_valid(&instr, &var.kind, var.genitive)));
+                    // The field's **cached result** must be the words its source
+                    // computes now — a stale or hand-edited display must not freeze
+                    // under a valid-looking source (the source alone is what a
+                    // Word field update would rewrite, after approval).
+                    let field_ok = |r: &ControlRange| {
+                        control_field(&s.doc, r).is_some_and(|(instr, result)| {
+                            tafqit_field_valid(&instr, &var.kind, var.genitive)
+                                && matches!(
+                                    tafqit_display(&var.kind, var.genitive, field_source(&instr)),
+                                    Some(expected) if result.trim() == expected.trim()
+                                )
+                        })
+                    };
+                    let valid = occ.iter().all(|r| field_ok(r));
                     if !valid {
-                        problems.push(format!("{}: invalid tafqit field", var.tag));
+                        // An optional tafqit variable may be left blank (placeholder
+                        // showing, empty content) like an optional text one; a
+                        // present-but-invalid field still blocks.
+                        let all_blank = occ.iter().all(|r| r.control.showing_placeholder || r.is_empty());
+                        if var.mandatory || !all_blank {
+                            problems.push(format!("{}: invalid tafqit field", var.tag));
+                        }
                     }
                 } else {
                     problems.push(format!("{}: unknown kind {:?}", var.tag, var.kind));
@@ -617,10 +710,9 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
 fn approve_finish(
     s: &mut Session,
     db: &mut office::Office,
-    contract_id: i64,
-    reference: &str,
-    revision: i64,
+    contract: &office::Contract,
     number: &str,
+    revision: i64,
     signer: &str,
     now: &str,
     lock_tags: Option<&HashSet<String>>,
@@ -630,9 +722,12 @@ fn approve_finish(
     // Freeze, then stamp the attestation identity (never the hash).
     s.run("review.restrict", &json!({"mode": "readOnly"}))?;
     lock_controls(&mut s.doc, lock_tags);
+    // Freeze the tafqit fields too: `references.updateFields` skips locked
+    // fields, so the words in the fingerprinted bytes cannot drift afterwards.
+    set_tafqit_fields_locked(&mut s.doc, true);
     s.doc.set_custom_prop(STATE_PROP, "approved");
     s.doc.set_custom_prop(REVISION_PROP, &revision.to_string());
-    s.doc.set_custom_prop(CONTRACT_ID_PROP, reference);
+    s.doc.set_custom_prop(CONTRACT_ID_PROP, &contract.reference);
     s.doc.set_custom_prop(APPROVAL_ID_PROP, number);
     s.doc.set_custom_prop(SIGNER_PROP, signer);
     s.doc.set_custom_prop(APPROVED_AT_PROP, now);
@@ -651,7 +746,7 @@ fn approve_finish(
     // record failure leaves only the recoverable pending file behind, never a
     // final approved-labelled file without its record.
     let approval = db
-        .record_approval(contract_id, revision, number, &hash, &target.to_string_lossy(), signer, now)
+        .record_approval(contract.id, revision, number, &hash, &target.to_string_lossy(), signer, now)
         .map_err(|e| {
             CmdError::Failed(format!(
                 "matn.approve: the office record could not be written ({e}); nothing was approved. The pending file at {} was not promoted — retry the approval or remove it",
@@ -663,7 +758,7 @@ fn approve_finish(
     // that fails, compensate by deleting the approval record — no record may
     // stand without its file — and say where the approved bytes are.
     if let Err(e) = crate::io::write_file(&target.to_string_lossy(), &bytes) {
-        return match db.delete_approval(contract_id, revision, now) {
+        return match db.delete_approval(contract.id, revision, now) {
             Ok(()) => Err(CmdError::Failed(format!(
                 "matn.approve: the final file {} could not be written ({e}); the approval record was rolled back. The pending file at {} holds the approved bytes",
                 target.display(),
@@ -706,10 +801,10 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
             if author.is_empty() { "المكتب".to_string() } else { author.to_string() }
         }
     };
-    let now = now_iso();
+    let now = super::now_iso();
     let revision = revision_of(s);
     let value_cents = value_cents_param(v)?;
-    let parties = parse_parties(v);
+    let parties = parse_parties(v)?;
     let ctype = p::str(v, "type").unwrap_or("").to_string();
     let manifest_type = manifest.as_ref().map(|m| m.key.clone()).unwrap_or_default();
 
@@ -721,23 +816,23 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         ));
     };
 
-    // The office record first: a contract must exist before its approval can be
-    // recorded, and opening the database must not leave a half-frozen document.
-    // The sidecar defaults beside the approved file, never in the working directory.
+    // The office identity first, in ONE transaction: the contract (found or
+    // created), its terms and parties, and the attestation number are committed
+    // together — never a COUNT(*) read in a separate call, which let two
+    // sessions mint the same number. The reference and number are stamped into
+    // the document before hashing (the fingerprint covers the bytes that carry
+    // them), so they must be allocated before the freeze; the approval row
+    // itself is recorded by approve_finish only after the final bytes exist,
+    // and a failure there compensates it. A failure before that point leaves at
+    // most the deposited contract row — no approval, no frozen document — and
+    // the session snapshot below is restored either way.
     let db_path = office_path_opt(s, v).unwrap_or_else(|| office_beside(&target));
+    check_office(&db_path, true)?;
     let mut db = office::Office::open(&db_path).map_err(CmdError::Failed)?;
     let ref_key = p::str(v, "contractId").map(str::to_string).or_else(|| s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string));
-    let contract = match &ref_key {
-        Some(key) => match db.find_contract(key).map_err(CmdError::Failed)? {
-            Some(c) => c,
-            None => db.create_contract(Some(key), &ctype, value_cents, &parties, &now).map_err(CmdError::Failed)?,
-        },
-        None => db.create_contract(None, &ctype, value_cents, &parties, &now).map_err(CmdError::Failed)?,
-    };
-    db.update_terms(contract.id, if ctype.is_empty() { &manifest_type } else { &ctype }, value_cents, &now).map_err(CmdError::Failed)?;
-    db.ensure_parties(contract.id, &parties, &now).map_err(CmdError::Failed)?;
-    let year = now.get(..4).unwrap_or("0000").to_string();
-    let number = db.next_attestation_number(&year, revision).map_err(CmdError::Failed)?;
+    let effective_type = if ctype.is_empty() { manifest_type } else { ctype };
+    let (contract, number) =
+        db.prepare_approval(ref_key.as_deref(), &effective_type, value_cents, &parties, revision, &now).map_err(CmdError::Failed)?;
 
     // The recoverable approval protocol (YOU-209): freeze into a pending
     // file beside the final one, hash its on-disk bytes, record the approval
@@ -746,8 +841,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let pending = pending_path(&target);
     crate::file_access::check_write(&target.to_string_lossy()).map_err(CmdError::Failed)?;
     let snapshot = (s.doc.clone(), s.path.clone(), s.dirty);
-    let outcome =
-        approve_finish(s, &mut db, contract.id, &contract.reference, revision, &number, &signer, &now, lock_tags.as_ref(), &target, &pending);
+    let outcome = approve_finish(s, &mut db, &contract, &number, revision, &signer, &now, lock_tags.as_ref(), &target, &pending);
     let (hash, approval) = match outcome {
         Ok(done) => done,
         Err(e) => {
@@ -788,6 +882,7 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
     st.protect_formatting = false;
     st.protect_hash.clear();
     unlock_controls(&mut next);
+    set_tafqit_fields_locked(&mut next, false);
     next.set_custom_prop(STATE_PROP, "drafted");
     next.set_custom_prop(REVISION_PROP, &revision.to_string());
     next.remove_custom_prop(APPROVAL_ID_PROP);
@@ -833,6 +928,7 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
                     .into(),
             )
         })?;
+        check_office(&db_path, true)?;
         if !db_path.is_file() {
             return Err(CmdError::Failed(format!(
                 "matn.newVersion: the office database at {} does not exist; refusing to open a new revision without its record update",
@@ -855,10 +951,27 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
     // The office follows the reference side hop APPROVED/INDEXED → DRAFTED for a
     // new revision, with its audit event — both propagated, never swallowed.
     if let Some((db, contract_id)) = &mut linked {
-        let now = now_iso();
-        let recorded = db
-            .transition(*contract_id, "DRAFTED", false, None, &now)
-            .and_then(|_| db.record_event(*contract_id, "new_revision", &format!("revision {revision} opened as a new working copy"), &now));
+        // One transaction for the side hop and its audit event: a failure can no
+        // longer leave the transition committed but the event lost (which would
+        // strand the retry on DRAFTED → DRAFTED).
+        let now = super::now_iso();
+        let detail = format!("revision {revision} opened as a new working copy");
+        let draft_exists = !s.doc.plain_text(StoryRef::Body).trim().is_empty();
+        let recorded = db.transition_tx(
+            *contract_id,
+            "",
+            None,
+            &[],
+            "",
+            "",
+            "",
+            "",
+            "DRAFTED",
+            draft_exists,
+            None,
+            Some(("new_revision", detail.as_str())),
+            &now,
+        );
         if let Err(e) = recorded {
             if let Some(path) = &target {
                 let _ = crate::io::remove_file(path);
@@ -929,22 +1042,75 @@ fn status(s: &mut Session, v: &Value) -> CmdResult {
         "unfilled": unfilled,
         "protection": s.doc.settings.protection,
     });
-    // The approval record, when the sidecar exists for this contract.
-    if let Some(reference) = s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string)
-        && let Some(db_path) = office_path_opt(s, v)
-        && let Ok(db) = office::Office::open_existing(&db_path)
-        && let Ok(Some(contract)) = db.find_contract(&reference)
-        && let Ok(Some(approval)) = db.latest_approval(contract.id)
-    {
-        out["approval"] = json!({
-            "number": approval.number,
-            "revision": approval.revision,
-            "sha256": approval.sha256,
-            "filePath": approval.file_path,
-            "signer": approval.signer,
-            "approvedAt": approval.approved_at,
-        });
-        out["officeState"] = json!(contract.state);
+    // The approval record, when the sidecar exists for this contract. A document
+    // that claims a contract but cannot produce its office record is reported,
+    // never silently passed over: `matn.state` is a plain custom property anyone
+    // with the file can edit, so `stateConsistent` says whether the property and
+    // the office sidecar agree for this revision.
+    let doc_state = state_of(s);
+    if let Some(reference) = s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string) {
+        match office_path_opt(s, v) {
+            Some(db_path) => match crate::file_access::check_read(&db_path.to_string_lossy()) {
+                Err(e) => {
+                    out["officeError"] = json!(format!("the office database {} is outside the automation roots: {e}", db_path.display()));
+                }
+                Ok(()) => match office::Office::open_existing(&db_path) {
+                    Err(e) => out["officeError"] = json!(e),
+                    Ok(db) => match db.find_contract(&reference) {
+                        Err(e) => out["officeError"] = json!(e),
+                        Ok(None) => {
+                            out["officeError"] = json!(format!("no contract {reference} in the office database"));
+                            if doc_state == "approved" {
+                                out["stateConsistent"] = json!(false);
+                                out["warning"] = json!(format!(
+                                    "the document property matn.state says 'approved' but the office has no contract {reference}: the property was set outside matn.approve; treat this file as unapproved until matn.verify passes"
+                                ));
+                            }
+                        }
+                        Ok(Some(contract)) => {
+                            out["officeState"] = json!(contract.state);
+                            match db.approval_for(contract.id, revision_of(s)) {
+                                Err(e) => out["officeError"] = json!(e),
+                                Ok(Some(approval)) => {
+                                    out["approval"] = json!({
+                                        "number": approval.number,
+                                        "revision": approval.revision,
+                                        "sha256": approval.sha256,
+                                        "filePath": approval.file_path,
+                                        "signer": approval.signer,
+                                        "approvedAt": approval.approved_at,
+                                    });
+                                    let consistent = doc_state == "approved";
+                                    out["stateConsistent"] = json!(consistent);
+                                    if !consistent {
+                                        out["warning"] = json!(
+                                            "the office has an approval for this revision but the document property matn.state does not say 'approved': the property was changed outside matn.approve; open matn.newVersion or re-approve from a fresh copy"
+                                        );
+                                    }
+                                }
+                                Ok(None) => {
+                                    let consistent = doc_state != "approved";
+                                    out["stateConsistent"] = json!(consistent);
+                                    if !consistent {
+                                        out["warning"] = json!(format!(
+                                            "the document property matn.state says 'approved' but the office has no approval for revision {}: the property was set outside matn.approve; treat this file as unapproved until matn.verify passes",
+                                            revision_of(s)
+                                        ));
+                                    }
+                                }
+                            }
+                        }
+                    },
+                },
+            },
+            None => {
+                if doc_state == "approved" {
+                    out["officeError"] =
+                        json!("no office database configured (pass `office`, set MATN_OFFICE_PATH, or open the document from a file)");
+                    out["stateConsistent"] = json!(false);
+                }
+            }
+        }
     }
     Ok(out)
 }
@@ -970,6 +1136,14 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
     let Some(db_path) = office_path_opt(s, v) else {
         return Ok(json!({"valid": false, "reason": "no office database configured", "contractId": reference, "revision": revision}));
     };
+    if let Err(e) = crate::file_access::check_read(&db_path.to_string_lossy()) {
+        return Ok(json!({
+            "valid": false,
+            "reason": format!("the office database is outside the automation roots: {e}"),
+            "contractId": reference,
+            "revision": revision,
+        }));
+    }
     let db = match office::Office::open_existing(&db_path) {
         Ok(db) => db,
         Err(e) => return Ok(json!({"valid": false, "reason": e, "contractId": reference, "revision": revision})),
@@ -994,41 +1168,52 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
         Err(e) => return Ok(json!({"valid": false, "reason": e, "contractId": reference, "revision": revision})),
     };
     let path = p::str(v, "path").map(PathBuf::from).or_else(|| s.path.clone()).filter(|p| !p.as_os_str().is_empty());
-    let computed = match &path {
-        Some(p) => match crate::io::read_file(&p.to_string_lossy()) {
-            Ok(bytes) => Some(sha256_hex(&bytes)),
-            Err(e) => {
-                return Ok(json!({
-                    "valid": false,
-                    "reason": format!("cannot read {}: {e}", p.display()),
-                    "stored": approval.sha256,
-                    "contractId": contract.reference,
-                    "revision": revision,
-                }));
-            }
-        },
-        None => Some(sha256_hex(&save_docx(&s.doc)?)),
+    let Some(path) = path else {
+        // Never substitute the in-memory document for the stored approved file:
+        // hashing a fresh serialization and reporting the recorded file's path
+        // could call a tampered-on-disk file valid. No file, no verdict.
+        return Ok(json!({
+            "valid": false,
+            "reason": "no file to verify: pass `path` or open the approved document from its file",
+            "source": "none",
+            "stored": approval.sha256,
+            "contractId": contract.reference,
+            "revision": revision,
+        }));
+    };
+    let computed = match crate::io::read_file(&path.to_string_lossy()) {
+        Ok(bytes) => sha256_hex(&bytes),
+        Err(e) => {
+            return Ok(json!({
+                "valid": false,
+                "reason": format!("cannot read {}: {e}", path.display()),
+                "stored": approval.sha256,
+                "contractId": contract.reference,
+                "revision": revision,
+            }));
+        }
     };
     Ok(json!({
-        "valid": computed.as_deref() == Some(approval.sha256.as_str()),
+        "valid": computed == approval.sha256,
         "stored": approval.sha256,
         "computed": computed,
+        "source": "file",
         "approvalId": approval.number,
         "contractId": contract.reference,
         "revision": revision,
-        "path": path.map(|p| p.to_string_lossy().into_owned()).or_else(|| Some(approval.file_path.clone())).filter(|p| !p.is_empty()),
+        "path": path.to_string_lossy().into_owned(),
     }))
 }
 
 /// `matn.contract`: deposit a new contract in the office sidecar (state
 /// `DEPOSIT`), with its type, authorized value and parties when given.
 fn contract_create(s: &mut Session, v: &Value) -> CmdResult {
-    let mut db = office::Office::open(&office_required(s, v, "matn.contract")?).map_err(CmdError::Failed)?;
+    let mut db = office::Office::open(&office_required(s, v, "matn.contract", true)?).map_err(CmdError::Failed)?;
     let ctype = p::str(v, "type").unwrap_or("");
     let value_cents = value_cents_param(v)?;
-    let parties = parse_parties(v);
+    let parties = parse_parties(v)?;
     let reference = p::str(v, "ref").or_else(|| p::str(v, "contractId"));
-    let contract = db.create_contract(reference, ctype, value_cents, &parties, &now_iso()).map_err(CmdError::Failed)?;
+    let contract = db.create_contract(reference, ctype, value_cents, &parties, &super::now_iso()).map_err(CmdError::Failed)?;
     Ok(contract_json(&contract))
 }
 
@@ -1043,20 +1228,13 @@ fn transition(s: &mut Session, v: &Value) -> CmdResult {
         _ => return Err(CmdError::Params("`contractId` (string) is required".into())),
     };
     let to = p::req_str(v, "to")?;
-    let mut db = office::Office::open(&office_required(s, v, "matn.transition")?).map_err(CmdError::Failed)?;
+    let parties = parse_parties(v)?;
+    let value_cents = value_cents_param(v)?;
+    let mut db = office::Office::open(&office_required(s, v, "matn.transition", true)?).map_err(CmdError::Failed)?;
     let contract =
         db.find_contract(&key).map_err(CmdError::Failed)?.ok_or_else(|| CmdError::Failed(format!("matn.transition: unknown contract {key:?}")))?;
-    db.update_terms(contract.id, p::str(v, "type").unwrap_or(""), value_cents_param(v)?, &now_iso()).map_err(CmdError::Failed)?;
-    db.ensure_parties(contract.id, &parse_parties(v), &now_iso()).map_err(CmdError::Failed)?;
-    db.update_refs(
-        contract.id,
-        p::str(v, "registrationRef").unwrap_or(""),
-        p::str(v, "publicationRef").unwrap_or(""),
-        p::str(v, "deliveryRef").unwrap_or(""),
-        p::str(v, "archiveRef").unwrap_or(""),
-        &now_iso(),
-    )
-    .map_err(CmdError::Failed)?;
+    // The export gate hashes the approved file (read-only checks, before the
+    // transaction); the draft gate reads the session body. Both are pure reads.
     let hash_valid = if to.eq_ignore_ascii_case("EXPORTED") {
         match db.latest_approval(contract.id).map_err(CmdError::Failed)? {
             Some(approval) => {
@@ -1071,14 +1249,32 @@ fn transition(s: &mut Session, v: &Value) -> CmdResult {
         None
     };
     let draft_exists = !s.doc.plain_text(StoryRef::Body).trim().is_empty();
-    let updated = db.transition(contract.id, to, draft_exists, hash_valid, &now_iso()).map_err(CmdError::Failed)?;
+    // Params, gate and state move commit together: a refused transition leaves
+    // the contract row (type, value, parties, refs) exactly as it was.
+    let updated = db
+        .transition_tx(
+            contract.id,
+            p::str(v, "type").unwrap_or(""),
+            value_cents,
+            &parties,
+            p::str(v, "registrationRef").unwrap_or(""),
+            p::str(v, "publicationRef").unwrap_or(""),
+            p::str(v, "deliveryRef").unwrap_or(""),
+            p::str(v, "archiveRef").unwrap_or(""),
+            to,
+            draft_exists,
+            hash_valid,
+            None,
+            &super::now_iso(),
+        )
+        .map_err(CmdError::Failed)?;
     Ok(contract_json(&updated))
 }
 
 /// `matn.officeStatus`: a contract with its parties, approvals and audit trail,
 /// or every contract in the sidecar.
 fn office_status(s: &mut Session, v: &Value) -> CmdResult {
-    let db = office::Office::open_existing(&office_required(s, v, "matn.officeStatus")?).map_err(CmdError::Failed)?;
+    let db = office::Office::open_existing(&office_required(s, v, "matn.officeStatus", false)?).map_err(CmdError::Failed)?;
     let key_param = match v.get("contractId") {
         Some(Value::String(x)) => Some(x.clone()),
         Some(Value::Number(n)) => Some(n.to_string()),
@@ -1112,103 +1308,15 @@ fn office_status(s: &mut Session, v: &Value) -> CmdResult {
     }
 }
 
-/// The current UTC time as `YYYY-MM-DDTHH:MM:SSZ`.
-fn now_iso() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    iso_from_unix(secs)
-}
-
-/// Seconds since the Unix epoch → `YYYY-MM-DDTHH:MM:SSZ` (proleptic Gregorian civil
-/// conversion).
-fn iso_from_unix(secs: i64) -> String {
-    let days = secs.div_euclid(86_400);
-    let sod = secs.rem_euclid(86_400);
-    let (hour, minute, second) = (sod / 3600, (sod % 3600) / 60, sod % 60);
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut year = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    if month <= 2 {
-        year += 1;
-    }
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}Z")
-}
-
-/// SHA-256 (FIPS 180-4) over `data`, lowercase hex. Implemented here so the approval
-/// attestation needs no new dependency; the round constants are the fractional parts of
-/// the cube roots of the first 64 primes times 2^32 (generated exactly, one per line),
-/// and the initial state below comes from the square roots of the first 8 primes.
-const SHA256_K: [u32; 64] = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
-    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
-    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
-    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-];
-
+/// SHA-256 (FIPS 180-4) over `data`, lowercase hex — the `sha2` crate, the same
+/// digest implementation the rest of the engine's formats use. (Attestation
+/// timestamps come from [`super::now_iso`]; no hand-rolled calendar or digest
+/// code lives here.)
 fn sha256_hex(data: &[u8]) -> String {
-    let digest = sha256(data);
+    let digest = Sha256::digest(data);
     let mut out = String::with_capacity(64);
     for b in digest {
         out.push_str(&format!("{b:02x}"));
-    }
-    out
-}
-
-fn sha256(data: &[u8]) -> [u8; 32] {
-    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-    let bit_len = (data.len() as u64).wrapping_mul(8);
-    let mut msg = data.to_vec();
-    msg.push(0x80);
-    while msg.len() % 64 != 56 {
-        msg.push(0);
-    }
-    msg.extend_from_slice(&bit_len.to_be_bytes());
-    let mut w = [0u32; 64];
-    for block in msg.chunks_exact(64) {
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
-        }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh) = (h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7]);
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ (!e & g);
-            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(SHA256_K[i]).wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g;
-            g = f;
-            f = e;
-            e = d.wrapping_add(t1);
-            d = c;
-            c = b;
-            b = a;
-            a = t1.wrapping_add(t2);
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-        h[5] = h[5].wrapping_add(f);
-        h[6] = h[6].wrapping_add(g);
-        h[7] = h[7].wrapping_add(hh);
-    }
-    let mut out = [0u8; 32];
-    for (i, v) in h.iter().enumerate() {
-        out[4 * i..4 * i + 4].copy_from_slice(&v.to_be_bytes());
     }
     out
 }
@@ -1300,10 +1408,13 @@ mod tests {
     }
 
     #[test]
-    fn iso_from_unix_known_instants() {
-        assert_eq!(iso_from_unix(0), "1970-01-01T00:00:00Z");
-        assert_eq!(iso_from_unix(951_782_400), "2000-02-29T00:00:00Z");
-        assert_eq!(iso_from_unix(1_767_225_600), "2026-01-01T00:00:00Z");
+    fn now_iso_is_rfc3339_utc() {
+        // The shared clock ([`crate::cmd::now_iso`]): second-precision UTC with a
+        // `Z` suffix, the shape the office timestamps and attestation years parse.
+        let now = crate::cmd::now_iso();
+        assert_eq!(now.len(), 20, "{now}");
+        assert!(now.ends_with('Z'), "{now}");
+        assert!(chrono::NaiveDateTime::parse_from_str(&now, "%Y-%m-%dT%H:%M:%SZ").is_ok(), "{now}");
     }
 
     #[test]
@@ -2102,5 +2213,171 @@ mod tests {
         assert_eq!(run(&mut s1, "matn.verify", json!({"office": office, "path": docx}))["valid"], true);
         let (path, off) = find_field(&s1, "MatnYear");
         assert_eq!(field_at(&s1, &path, off), ("=2026 \\* MatnYear".to_string(), YEAR_WORDS.to_string()));
+    }
+
+    #[test]
+    fn matn_gate_rejects_stale_cached_tafqit_words() {
+        let dir = tmp_dir("stale");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("contract.docx");
+        let manifest = json!({"variables": [
+            {"tag": "amount", "kind": "amount", "mandatory": true},
+            {"tag": "name", "kind": "text", "mandatory": true},
+            {"tag": "date", "kind": "date", "mandatory": true},
+        ]});
+        let mut s = filled_form();
+        // Edit the field source without updating fields: the cached words still
+        // show the old amount. The source alone parses, but what would freeze is
+        // the stale display — the gate must refuse.
+        let (path, off) = find_field(&s, "MatnAmount");
+        {
+            let para = s.doc.para_mut(StoryRef::Body, &path).expect("paragraph");
+            match para.object_at_mut(off) {
+                Some(InlineObject::Field { instr, .. }) => *instr = "=100 \\* MatnAmount".to_string(),
+                other => panic!("expected a field, got {other:?}"),
+            }
+        }
+        let params = json!({"signer": TEST_SIGNER, "office": office, "path": docx, "manifest": manifest});
+        let err = s.run("matn.approve", &params).unwrap_err();
+        assert!(err.to_string().contains("invalid tafqit field"), "{err}");
+        // Updating the fields recomputes the words from the source: approval passes.
+        run(&mut s, "references.updateFields", json!({"all": true}));
+        let ok = run(&mut s, "matn.approve", &params);
+        assert_eq!(ok["state"], "approved");
+    }
+
+    #[test]
+    fn matn_gate_allows_blank_optional_tafqit_but_refuses_invalid() {
+        let dir = tmp_dir("optional");
+        let manifest = json!({"variables": [
+            {"tag": "name", "kind": "text", "mandatory": true},
+            {"tag": "amount", "kind": "amount", "mandatory": false},
+            {"tag": "date", "kind": "date", "mandatory": false},
+        ]});
+        let params = |dir: &Path| json!({"signer": TEST_SIGNER, "office": dir.join("office.sqlite3"), "path": dir.join("c.docx"), "manifest": manifest.clone()});
+        // Blank optional tafqit variables (placeholder showing) approve fine.
+        let mut s = session_with_form();
+        run(&mut s, "matn.fill", json!({"tag": "name", "value": TEST_NAME}));
+        let ok = run(&mut s, "matn.approve", &params(&dir));
+        assert_eq!(ok["state"], "approved");
+        // A present-but-invalid optional field (hand-edited cached words) still blocks.
+        let mut s2 = session_with_form();
+        run(&mut s2, "matn.fill", json!({"tag": "name", "value": TEST_NAME}));
+        run(&mut s2, "matn.setAmount", json!({"tag": "amount", "value": "10"}));
+        let (path, off) = find_field(&s2, "MatnAmount");
+        {
+            let para = s2.doc.para_mut(StoryRef::Body, &path).expect("paragraph");
+            match para.object_at_mut(off) {
+                Some(InlineObject::Field { result, .. }) => *result = "tampered words".to_string(),
+                other => panic!("expected a field, got {other:?}"),
+            }
+        }
+        let err = s2.run("matn.approve", &params(&dir)).unwrap_err();
+        assert!(err.to_string().contains("invalid tafqit field"), "{err}");
+    }
+
+    #[test]
+    fn matn_verify_without_a_file_never_passes_as_the_stored_approval() {
+        let dir = tmp_dir("verifyfile");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("contract.docx");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        // The session no longer knows a file: verify must refuse to hash the
+        // in-memory document and report it as the stored approved file.
+        s.path = None;
+        let v = run(&mut s, "matn.verify", json!({"office": office}));
+        assert_eq!(v["valid"], false);
+        assert_eq!(v["source"], "none");
+        // With the file named, the verdict is over its actual bytes.
+        let v = run(&mut s, "matn.verify", json!({"office": office, "path": docx}));
+        assert_eq!(v["valid"], true);
+        assert_eq!(v["source"], "file");
+        assert_eq!(v["path"], docx.to_string_lossy().to_string());
+    }
+
+    #[test]
+    fn matn_status_flags_a_forged_approved_property() {
+        let dir = tmp_dir("tamper");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let st = run(&mut s, "matn.status", json!({"office": office}));
+        assert_eq!(st["stateConsistent"], true);
+        // Forge the state backwards (the property edited outside matn.approve):
+        // the office approval exists, the property no longer says approved.
+        s.doc.set_custom_prop(STATE_PROP, "drafted");
+        let st = run(&mut s, "matn.status", json!({"office": office}));
+        assert_eq!(st["state"], "drafted");
+        assert_eq!(st["stateConsistent"], false);
+        assert!(st["warning"].as_str().unwrap().contains("matn.state"), "{st}");
+        // A never-approved document naming an unknown contract: the missing
+        // office record is reported (a draft is otherwise consistent).
+        let mut forged = filled_form();
+        forged.doc.set_custom_prop(CONTRACT_ID_PROP, "C-404");
+        let st = run(&mut forged, "matn.status", json!({"office": office}));
+        assert!(st["stateConsistent"].is_null(), "no agreement to judge for an unapproved draft: {st}");
+        assert!(st["officeError"].as_str().unwrap().contains("no contract"), "{st}");
+        // The same document with a forged 'approved' flag: inconsistent, loudly.
+        forged.doc.set_custom_prop(STATE_PROP, "approved");
+        let st = run(&mut forged, "matn.status", json!({"office": office}));
+        assert_eq!(st["stateConsistent"], false);
+        assert!(st["warning"].as_str().unwrap().contains("matn.state"), "{st}");
+    }
+
+    #[test]
+    fn matn_office_database_is_confined_to_automation_roots() {
+        let inside = tmp_dir("inside");
+        let outside = tmp_dir("outside");
+        let roots = crate::file_access::AutomationRoots::new(Some(&inside), Some(&inside)).expect("roots").expect("some roots");
+        let inside_db = inside.join("office.sqlite3");
+        let outside_db = outside.join("office.sqlite3");
+        crate::file_access::confine(Some(&roots), || {
+            let mut s = filled_form();
+            let err = s.run("matn.contract", &json!({"office": outside_db})).unwrap_err();
+            assert!(err.to_string().contains("outside the automation roots"), "{err}");
+            assert!(!outside_db.exists(), "no database may be created outside the roots");
+            let ok = run(&mut s, "matn.contract", &json!({"office": inside_db}));
+            assert_eq!(ok["state"], "DEPOSIT");
+        });
+    }
+
+    #[test]
+    fn matn_approved_document_cannot_be_renamed() {
+        let dir = tmp_dir("rename");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let err = s.run("file.rename", &json!({"name": "moved"})).unwrap_err();
+        assert!(err.to_string().contains("approved (frozen)"), "{err}");
+        assert!(dir.join("contract.docx").exists(), "the approved file must not move");
+    }
+
+    #[test]
+    fn matn_parties_are_validated_loudly() {
+        let dir = tmp_dir("parties");
+        let office = dir.join("office.sqlite3");
+        let mut s = Session::new(Document::new());
+        for bad in [
+            json!({"office": office, "parties": [{"role": "x"}]}),
+            json!({"office": office, "parties": "name"}),
+            json!({"office": office, "parties": [""]}),
+            json!({"office": office, "parties": [42]}),
+        ] {
+            let err = s.run("matn.contract", &bad).unwrap_err();
+            assert!(err.to_string().contains("`parties`"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn matn_manifest_unknown_kind_or_case_is_an_error() {
+        let mut s = filled_form();
+        for manifest in [
+            json!({"variables": [{"tag": "amount", "kind": "money", "mandatory": true}]}),
+            json!({"variables": [{"tag": "amount", "kind": "amount", "case": "genn", "mandatory": true}]}),
+            json!({"variables": [{"tag": "amount", "kind": "amount", "mandatory": true}], "structures": [{"token": "block"}]}),
+        ] {
+            let err = s.run("matn.approve", &json!({"manifest": manifest, "path": "x.docx", "office": "x.sqlite3"})).unwrap_err();
+            assert!(err.to_string().contains("invalid manifest"), "{err}");
+        }
     }
 }

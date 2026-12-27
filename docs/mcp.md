@@ -231,7 +231,10 @@ config works across the suite) keep the agent to the folders you give it:
   `file.saveTemplate`, `mailings.finish` with a `path`, and `object.saveEmbedded` with a `path`. `font.add` and `font.remove` change the
   user font folder, so they are refused when it is outside the write root (#3692), and so are
   `proof.installPack` and `proof.removePack`, which change the font store's `language-packs`
-  folder. A save replaces
+  folder. The Matn office database is a file like any other: the `matn.*` commands refuse an
+  `office` path (the `office` parameter, `MATN_OFFICE_PATH`, or the `<document>.matn.sqlite3`
+  sidecar beside the document) outside the read root for reads and the write root for writes,
+  WAL sidecars included. A save replaces
   the name it is given, so that name must be inside the write root as well as what it leads to:
   a link outside the root pointing in is refused (#3735).
 - Read and write access are separate. Give the same folder twice for both; a root left out grants
@@ -435,3 +438,16 @@ the distance from the text). Missing fields are `none`, 0, no colour and 0, so a
 "right"?: pt}`: the alignment and indents as seen on the page, which each selected paragraph turns
 into its own start and end once `props` (a `bidi` in it, say) is applied. The Paragraph dialog sends
 only the fields that changed this way, as one command and so one undo step.
+
+## Matn office commands
+
+The `matn.*` commands (find them with `list_commands` query `matn`, run them with `execute`)
+drive Algerian notarial acts through the same confinement and the same `Session::run` path as
+every other command: `matn.fill` and `matn.setAmount` write tagged content controls and tafqit
+fields, `matn.approve` freezes the document and records its SHA-256 fingerprint in the office
+sidecar, `matn.verify` checks the stored file's bytes against that record (it needs the file:
+pass `path` or open the document from its file), `matn.newVersion` opens the next revision as a
+new copy, and `matn.contract` / `matn.transition` / `matn.officeStatus` run the office
+lifecycle. Amounts are exact hundredths — a value that is not a whole number of cents is
+refused, never rounded into different words. The operator handbook is
+[`docs/matn.md`](matn.md).

@@ -1,0 +1,8 @@
+# Pinned toolchain: the workspace MSRV is 1.95 (root Cargo.toml `rust-version`).
+# CI installs exactly this toolchain (dtolnay-rust-toolchain reads this file when
+# no `toolchain:` input is given), so local, CI and release builds cannot drift
+# onto different compilers. Bump the channel and the MSRV together.
+[toolchain]
+channel = "1.95.0"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

@@ -1,5 +1,7 @@
 # Security policy
 
+> **Matn build:** this repository is the Matn fork of WordCraft. Report vulnerabilities in the Matn build (the `matn.*` commands, the office sidecar, approval/verify flows) to the [Matn-v3 advisories](https://github.com/younestech31/Matn-v3/security/advisories/new). The inherited upstream policy below still describes the WordCraft code this fork carries; upstream contact points in it (storytold/wordcraft, getartcraft.com) apply to upstream releases, not to Matn builds.
+
 ## Reporting a vulnerability
 
 Please report security problems privately through GitHub:

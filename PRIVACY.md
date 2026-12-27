@@ -30,6 +30,10 @@ In versions with downloadable language packs, choosing **Add a language…** can
 
 WordCraft does not require an account for local editing and does not automatically upload your documents or local diagnostic logs to Learning Machines LLC. If you deliberately share a document or log, open an external link, print to a network printer, or connect a tool or agent to WordCraft, the recipient or service you select can receive the information you send or make available to it. Its handling of that information is separate from WordCraft's.
 
+## Matn build addendum
+
+The Matn build adds the office commands (`matn.*`). When a contract is approved or recorded, a local SQLite sidecar (`<document>.matn.sqlite3` beside the document, or the path given by the `office` parameter / `MATN_OFFICE_PATH`) stores: contract references, types, declared values in cents, party names and roles, attestation numbers, signer names, timestamps, lifecycle states and audit events, and the SHA-256 fingerprint of each approved file. It never stores contract text. The sidecar is a local file only — it is not uploaded anywhere, and no network request is made for it. When automation roots are configured, commands may only reach it inside those roots, like any other file. In the Matn build the automatic update check is off by default and does not contact the upstream release feed; turning update checks on in settings opts back into the upstream WordCraft update flow described above.
+
 ## Questions
 
 See the [WordCraft project](https://github.com/storytold/wordcraft) for support. Do not include private documents, file paths, or diagnostic logs in a public issue without reviewing and redacting them first.
