@@ -146,8 +146,9 @@ mod tests {
         assert_eq!(entries[2]["name"], json!("Alpha.docx"));
         assert_eq!(entries[3]["name"], json!("zeta.docx"));
         assert!(entries.iter().all(|entry| entry["path"].is_string()));
+        let canonical_root = result["root"].as_str().expect("canonical workspace root");
         let child_path = entries[0]["path"].as_str().expect("folder path");
-        let nested = session.run("file.listDirectory", &json!({ "root": root, "path": child_path })).expect("browse into a listed folder");
+        let nested = session.run("file.listDirectory", &json!({ "root": canonical_root, "path": child_path })).expect("browse into a listed folder");
         assert_eq!(nested["entries"].as_array().map(Vec::len), Some(0));
         assert_eq!(std::fs::read_dir(&root).expect("still readable").count(), before, "listing does not mutate the folder");
         std::fs::remove_dir_all(root).expect("cleanup");
