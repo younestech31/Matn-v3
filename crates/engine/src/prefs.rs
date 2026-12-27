@@ -61,6 +61,9 @@ pub struct Prefs {
     /// The folder Open and Save As start in when nothing names a better one (File › Options ›
     /// Save › Default local file location, #6721). `None`: the system dialog's own choice.
     pub default_file_location: Option<String>,
+    /// The explicit local root of Matn's office workspace (contracts, folders and the
+    /// Office Explorer in File › Open). This is separate from WordCraft's dialog start folder.
+    pub office_workspace_root: Option<String>,
     /// Formatting marks shown even while Show/Hide ¶ is off.
     pub marks: wordcraft_layout::display::FormattingMarks,
     /// Mark grammar errors as you type (with Check spelling as you type on).
@@ -100,6 +103,7 @@ impl Default for Prefs {
             custom_dictionary: None,
             user_templates_folder: None,
             default_file_location: None,
+            office_workspace_root: None,
             marks: Default::default(),
             mark_grammar: true,
             check_spelling: true,
@@ -157,6 +161,7 @@ mod tests {
     fn read_page_color_loads_from_old_and_damaged_prefs() {
         let old: Prefs = serde_json::from_str(r#"{"checkSpelling":false}"#).unwrap();
         assert_eq!(old.read_page_color, ReadPageColor::None);
+        assert_eq!(old.office_workspace_root, None, "older preferences have no Office Workspace root");
         assert!(!old.check_spelling);
         for bad in [r#"{"readPageColor":"unknown","checkSpelling":false}"#, r#"{"readPageColor":42,"checkSpelling":false}"#] {
             let prefs: Prefs = serde_json::from_str(bad).unwrap();
@@ -166,5 +171,17 @@ mod tests {
         let saved: Prefs = serde_json::from_str(r#"{"readPageColor":"sepia"}"#).unwrap();
         assert_eq!(saved.read_page_color, ReadPageColor::Sepia);
         assert_eq!(serde_json::to_value(saved).unwrap()["readPageColor"], "sepia");
+    }
+
+    #[test]
+    fn office_workspace_root_round_trips_and_defaults_for_old_preferences() {
+        let mut prefs = Prefs::default();
+        prefs.office_workspace_root = Some("C:/NotaryOffice".into());
+        let bytes = serde_json::to_vec(&prefs).unwrap();
+        let restored: Prefs = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(restored.office_workspace_root.as_deref(), Some("C:/NotaryOffice"));
+        let legacy = serde_json::json!({"userTemplatesFolder": "C:/Templates"}).to_string();
+        let old: Prefs = serde_json::from_str(&legacy).unwrap();
+        assert_eq!(old.office_workspace_root, None);
     }
 }
