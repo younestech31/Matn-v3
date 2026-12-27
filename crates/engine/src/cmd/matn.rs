@@ -2237,7 +2237,7 @@ mod tests {
         assert!(err.to_string().contains("invalid tafqit field"), "{err}");
         // Updating the fields recomputes the words from the source: approval passes.
         run(&mut s, "references.updateFields", json!({"all": true}));
-        let ok = run(&mut s, "matn.approve", &params);
+        let ok = run(&mut s, "matn.approve", params);
         assert_eq!(ok["state"], "approved");
     }
 
@@ -2253,7 +2253,7 @@ mod tests {
         // Blank optional tafqit variables (placeholder showing) approve fine.
         let mut s = session_with_form();
         run(&mut s, "matn.fill", json!({"tag": "name", "value": TEST_NAME}));
-        let ok = run(&mut s, "matn.approve", &params(&dir));
+        let ok = run(&mut s, "matn.approve", params(&dir));
         assert_eq!(ok["state"], "approved");
         // A present-but-invalid optional field (hand-edited cached words) still blocks.
         let mut s2 = session_with_form();
@@ -2332,7 +2332,7 @@ mod tests {
             let err = s.run("matn.contract", &json!({"office": outside_db})).unwrap_err();
             assert!(err.to_string().contains("outside the automation roots"), "{err}");
             assert!(!outside_db.exists(), "no database may be created outside the roots");
-            let ok = run(&mut s, "matn.contract", &json!({"office": inside_db}));
+            let ok = run(&mut s, "matn.contract", json!({"office": inside_db}));
             assert_eq!(ok["state"], "DEPOSIT");
         });
     }

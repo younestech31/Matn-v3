@@ -36,6 +36,7 @@ use rusqlite::{Connection, OpenFlags, params};
 /// The schema version this build writes; bumped when tables change.
 const SCHEMA_VERSION: i64 = 2;
 
+#[cfg(target_arch = "wasm32")]
 const UNAVAILABLE: &str = "the Matn office database is unavailable on this platform (Windows desktop only)";
 
 /// The nine lifecycle states, in order (reference `ce/lifecycle.py` `ORDER`).
