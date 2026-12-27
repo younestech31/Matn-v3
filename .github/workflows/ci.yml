@@ -61,3 +61,5 @@ jobs:
         run: cargo test --locked -p wordcraft-engine --lib matn --no-run
       - name: Run Matn unit tests (tafqit goldens + lifecycle slice)
         run: cargo test --locked -p wordcraft-engine --lib matn
+      - name: Run File Explorer directory-listing tests
+        run: cargo test --locked -p wordcraft-engine --lib cmd::file::explorer::tests
