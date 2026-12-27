@@ -441,6 +441,39 @@ fn proofing_custom_dictionary_file_setting_is_visible() {
     assert!(found);
 }
 
+/// The Office Workspace root is separate from the dialog's default start folder,
+/// is returned by file.options, and survives the user's preference round trip.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn office_workspace_root_is_persisted_and_rejects_relative_paths() {
+    let dir = std::env::temp_dir().join(format!(
+        "wordcraft-office-workspace-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    std::fs::create_dir(&dir).unwrap();
+    let path = dir.to_string_lossy().into_owned();
+
+    let mut a = app();
+    let result = a.run("file.options", json!({"officeWorkspaceRoot": path})).unwrap();
+    assert_eq!(a.session.prefs.office_workspace_root.as_deref(), Some(path.as_str()));
+    assert_eq!(result["officeWorkspaceRoot"].as_str(), Some(path.as_str()));
+    assert_eq!(a.session.prefs.default_file_location, None, "workspace root must not change the dialog start folder");
+
+    let saved = serde_json::to_value(a.prefs()).unwrap();
+    let mut restarted = app();
+    restarted.apply_prefs(serde_json::from_value(saved).unwrap());
+    assert_eq!(restarted.session.prefs.office_workspace_root.as_deref(), Some(path.as_str()));
+
+    let error = restarted.run("file.options", json!({"officeWorkspaceRoot": "relative/folder"})).unwrap_err();
+    assert!(error.contains("isn't a full path"), "{error}");
+    assert_eq!(restarted.session.prefs.office_workspace_root.as_deref(), Some(path.as_str()), "a refused setting must leave the active root unchanged");
+
+    restarted.run("file.options", json!({"officeWorkspaceRoot": "auto"})).unwrap();
+    assert_eq!(restarted.session.prefs.office_workspace_root, None, "auto clears only the workspace root");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #6721: File › Options › Save applies or clears the default folder, and refuses a path
 /// that does not name a usable folder.
 #[cfg(not(target_arch = "wasm32"))]
