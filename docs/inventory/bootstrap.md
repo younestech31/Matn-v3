@@ -136,3 +136,26 @@ conflicts unmanageable). The deletions listed above therefore remain a
 **documented, intentional deviation** of the product tree — not a severed copy:
 the rule is "Windows-only product, syncable tree", with Matn logic isolated in
 future `matn.*` commands.
+
+
+## CI performance note (2026-12-27): dependency cache, measured
+
+Baseline (no cache, main run `52040146072`): 32.4 min total — desktop/CLI
+check 11.8 min, Matn tests 19.7 min. Splitting the test step (PR #12 cold run
+`52073928621`) showed compile 20.0 min vs execute 0.05 min: the bottleneck is
+compilation, not test execution.
+
+`ci.yml` now uses Swatinem/rust-cache v2 (SHA-pinned), restored always but
+saved only from `main` (`save-if`) and on failure (`cache-on-failure`) —
+a PR run's cache would only ever serve that same PR's reruns. Keys are derived
+from the rustc version and the Cargo files by the action; workspace crates are
+not cached by default, so the win is dependency artifacts.
+`CARGO_PROFILE_DEV_DEBUG=line-tables-only` cuts compile/link time and cache
+size. The single job keeps its name (`Check (windows-latest)`) so the
+required-status-check target in YOU-212 is unchanged; splitting jobs is
+deferred until measurements say it is needed, and would then require an
+aggregator job (`needs` + `if: always()`) as the required check.
+
+Measurement protocol: compare the median of warm runs against the pre-cache
+median (~32.5 min over the last four main runs: 26.2 / 32.5 / 32.6 / 32.8).
+A single run is not evidence; run-to-run variance is several minutes.
