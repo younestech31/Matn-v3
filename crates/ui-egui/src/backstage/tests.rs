@@ -154,10 +154,7 @@ fn office_explorer_navigates_and_opens_a_workspace_document() {
     h.run_steps(4);
 
     assert!(!h.state().ui.backstage, "successful WordCraft open closes File");
-    assert_eq!(
-        h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body),
-        "Contract text from the office workspace"
-    );
+    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "Contract text from the office workspace");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
