@@ -61,3 +61,5 @@ jobs:
         run: cargo test --locked -p wordcraft-engine --lib matn --no-run
       - name: Run Matn unit tests (tafqit goldens + lifecycle slice)
         run: cargo test --locked -p wordcraft-engine --lib matn
+      - name: Run Office Workspace root-setting test
+        run: cargo test --locked -p wordcraft-engine --lib cmd::options::tests::office_workspace_root_accepts_existing_local_folder_and_rejects_relative_path
