@@ -107,3 +107,35 @@ jobs:
         run: cargo install cargo-deny --locked
       - name: Check licenses, bans and sources (cargo-deny)
         run: cargo deny check
+
+  # One-off maintenance job (workflow_dispatch only): runs cargo fmt and
+  # commits the result back to the dispatched branch. The authoring sandbox
+  # for the Matn hardening pass had no Rust toolchain, so formatting was
+  # fixed up by the runner. Skipped on every push/PR event.
+  format-fix:
+    name: Format fix (dispatch only)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Rust (rustfmt)
+        uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: 1.95.0
+          components: rustfmt
+      - name: Format and commit back
+        shell: bash
+        run: |
+          cargo fmt --all
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if git diff --quiet; then
+            echo "already formatted"
+          else
+            git add -A
+            git commit -m "style: cargo fmt"
+            git push
+          fi
