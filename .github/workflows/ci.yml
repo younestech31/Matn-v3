@@ -160,10 +160,14 @@ jobs:
       - name: cargo check (output committed back)
         shell: bash
         run: |
-          cargo check -p wordcraft -p wordcraft-cli --locked 2>&1 | tee ci-diagnostics.txt || true
+          # The lockfile carries parlance 0.1.2 (via fontique), whose rust-version
+          # is 1.96 — above the pinned 1.95.0 toolchain. The MSRV-aware resolver
+          # picks the newest 1.95-compatible release; commit the lock change.
+          cargo update -p parlance 2>&1 | tee -a ci-diagnostics.txt || true
+          cargo check -p wordcraft -p wordcraft-cli --locked 2>&1 | tee -a ci-diagnostics.txt || true
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add ci-diagnostics.txt
+          git add Cargo.lock ci-diagnostics.txt
           if git diff --cached --quiet; then
             echo "no diagnostics file change"
           else
