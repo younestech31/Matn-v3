@@ -1689,6 +1689,95 @@ mod tests {
         assert_eq!(st["variables"]["amount"]["source"], "5888.64");
     }
 
+    /// YOU-215: a manual edit inside a text control is the only truth \u2014 after
+    /// save/reopen, `matn.status` reads the edited content (no stored copy).
+    #[test]
+    fn matn_status_reflects_manual_text_edit_after_reopen() {
+        let mut s = filled_form();
+        let ranges = s.doc.control_ranges(StoryRef::Body);
+        let r = ranges.iter().find(|r| r.control.tag == "name").expect("name control").clone();
+        let props = fill_props(&s, &r);
+        let a = r.content_start();
+        s.doc.delete_range(&a, &r.end).expect("clear name control");
+        s.doc.insert_text(&a, "Edited Manually", &props).expect("type into name control");
+
+        let bytes = save_docx(&s.doc).expect("save");
+        let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen");
+        let mut s2 = Session::new(doc);
+        let st = run(&mut s2, "matn.status", json!({}));
+        assert_eq!(st["variables"]["name"], json!({"kind": "text", "value": "Edited Manually"}));
+        assert!(st["unfilled"].as_array().is_some_and(|a| a.is_empty()), "unfilled must stay empty: {st}");
+    }
+
+    /// YOU-215: repeated occurrences must agree at approval \u2014 clearing one
+    /// occurrence manually refuses the manifest gate even though the other is
+    /// filled and neither shows a placeholder.
+    #[test]
+    fn matn_approve_refuses_diverged_repeated_control() {
+        let dir = tmp_dir("repeat-diverged");
+        let mut s = Session::new(Document::new());
+        run(&mut s, "text.insert", json!({"text": "a: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "x"}));
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": " b: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "x"}));
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "matn.fill", json!({"tag": "x", "value": "filled-value"}));
+
+        let mut ranges: Vec<_> = s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.tag == "x").collect();
+        ranges.sort_by(|a, b| a.start.cmp(&b.start));
+        let second = ranges[1].clone();
+        let a = second.content_start();
+        s.doc.delete_range(&a, &second.end).expect("clear second occurrence");
+
+        let manifest = json!({"key": "t", "variables": [{"tag": "x", "kind": "text", "mandatory": true}]});
+        let err =
+            s.run("matn.approve", &json!({"office": dir.join("office.sqlite3"), "path": dir.join("c.docx"), "manifest": manifest})).unwrap_err();
+        assert!(err.to_string().contains("unfilled variables: x"), "err: {err}");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
+    }
+
+    /// YOU-215: the new-revision side hop also works from INDEXED, and the
+    /// office row records DRAFTED while R1 bytes stay untouched.
+    #[test]
+    fn matn_new_version_from_indexed_moves_office_to_drafted() {
+        let dir = tmp_dir("newver-indexed");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        let ap = approve_form(&mut s, &dir);
+        let r1_path = dir.join("contract.docx");
+        let r1 = std::fs::read(&r1_path).unwrap();
+        let t = run(&mut s, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "INDEXED"}));
+        assert_eq!(t["state"], "INDEXED");
+
+        let r2 = dir.join("contract-R2.docx");
+        let nv = run(&mut s, "matn.newVersion", json!({"office": office, "path": r2}));
+        assert_eq!(nv["revision"], 2);
+        let db = office::Office::open_existing(&office).expect("office db");
+        let contract = db.find_contract(ap["contractId"].as_str().unwrap()).expect("find").expect("contract");
+        assert_eq!(contract.state, "DRAFTED");
+        assert_eq!(std::fs::read(&r1_path).unwrap(), r1, "R1 bytes unchanged");
+    }
+
+    /// YOU-215: a refused lifecycle transition writes nothing \u2014 the office
+    /// state and the audit trail are exactly as before the attempt.
+    #[test]
+    fn matn_refused_transition_leaves_state_and_audit_unchanged() {
+        let dir = tmp_dir("transition-refused");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        let c = run(&mut s, "matn.contract", json!({"office": office, "ref": "T-REFUSED-1"}));
+        assert_eq!(c["state"], "DEPOSIT");
+        assert!(s.run("matn.transition", &json!({"office": office, "contractId": "T-REFUSED-1", "to": "INDEXED"})).is_err());
+
+        let db = office::Office::open_existing(&office).expect("office db");
+        let contract = db.find_contract("T-REFUSED-1").expect("find").expect("contract");
+        assert_eq!(contract.state, "DEPOSIT", "refused transition must not move the state");
+        let trail = db.audit_trail(contract.id, 50).expect("audit trail");
+        assert_eq!(trail.len(), 1, "only the creation event may be recorded: {trail:?}");
+        assert_eq!(trail[0].event, "created");
+    }
+
     #[test]
     fn matn_set_amount_kinds_and_errors() {
         let mut s = session_with_form();
