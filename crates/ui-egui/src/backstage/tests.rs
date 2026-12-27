@@ -95,6 +95,72 @@ fn browser_recent_hides_old_names_on_home_and_open() {
     }
 }
 
+/// The Office Explorer asks for an explicit workspace before it lists local files.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn office_explorer_without_a_workspace_offers_its_settings_page() {
+    let mut h = file_page(new_app(), "open");
+    h.get_by_label("Configure Office workspace…").click();
+    h.run_steps(4);
+    assert!(h.state().ui.backstage);
+    assert_eq!(h.state().ui.backstage_page, "options");
+    assert_eq!(h.state().ui.options_pane, "advanced");
+}
+
+/// A configured workspace can be changed from the Explorer itself.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn office_explorer_can_change_its_workspace_from_open() {
+    let dir = std::env::temp_dir().join(format!(
+        "wordcraft-office-workspace-change-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut app = new_app();
+    app.session.prefs.office_workspace_root = Some(dir.to_string_lossy().into_owned());
+
+    let mut h = file_page(app, "open");
+    h.get_by_label("Change workspace…").click();
+    h.run_steps(4);
+    assert_eq!(h.state().ui.backstage_page, "options");
+    assert_eq!(h.state().ui.options_pane, "advanced");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A file in the configured office root appears in File › Open and opens through
+/// WordCraft's normal document path, leaving no parallel editor session.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn office_explorer_navigates_and_opens_a_workspace_document() {
+    let dir = std::env::temp_dir().join(format!(
+        "wordcraft-office-explorer-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    let folder = dir.join("Contracts");
+    std::fs::create_dir(&folder).unwrap();
+    let file = folder.join("Contract draft.txt");
+    std::fs::write(&file, "Contract text from the office workspace").unwrap();
+
+    let mut app = new_app();
+    app.session.prefs.office_workspace_root = Some(dir.to_string_lossy().into_owned());
+    let mut h = file_page(app, "open");
+    h.run_steps(2);
+    h.get_by_label_contains("Contracts").click();
+    h.run_steps(4);
+    h.get_by_label_contains("Contract draft.txt").click();
+    h.run_steps(4);
+
+    assert!(!h.state().ui.backstage, "successful WordCraft open closes File");
+    assert_eq!(
+        h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body),
+        "Contract text from the office workspace"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// #2938: opening a deleted file from Recent keeps File open and the page shows the error instead
 /// of closing it on a greyed-out window.
 #[test]
