@@ -87,12 +87,47 @@ mod tests {
     }
 
     #[test]
-    fn session_directory_listing_is_read_only_bounded_and_groups_folders_first() {
-        let root = fixture("bounded");
+    fn session_directory_listing_is_read_only_and_groups_folders_first() {
+        let root = fixture("sorted");
         std::fs::create_dir(root.join("z-folder")).expect("folder");
         std::fs::create_dir(root.join("A-folder")).expect("folder");
         std::fs::write(root.join("zeta.docx"), b"synthetic").expect("file");
         std::fs::write(root.join("Alpha.docx"), b"synthetic").expect("file");
+        let before = std::fs::read_dir(&root).expect("read dir").count();
+
+        let mut session = Session::new(Document::new());
+        let result = session
+            .run(
+                "file.listDirectory",
+                &json!({ "path": root, "limit": MAX_DIRECTORY_ENTRIES }),
+            )
+            .expect("directory listing");
+        let entries = result["entries"].as_array().expect("entries array");
+        assert_eq!(entries.len(), 4);
+        assert_eq!(result["truncated"], json!(false));
+        assert_eq!(entries[0]["kind"], json!("directory"));
+        assert_eq!(entries[1]["kind"], json!("directory"));
+        assert_eq!(entries[2]["kind"], json!("file"));
+        assert_eq!(entries[3]["kind"], json!("file"));
+        assert_eq!(entries[0]["name"], json!("A-folder"));
+        assert_eq!(entries[1]["name"], json!("z-folder"));
+        assert_eq!(entries[2]["name"], json!("Alpha.docx"));
+        assert_eq!(entries[3]["name"], json!("zeta.docx"));
+        assert!(entries.iter().all(|entry| entry["path"].is_string()));
+        assert_eq!(
+            std::fs::read_dir(&root).expect("still readable").count(),
+            before,
+            "listing does not mutate the folder"
+        );
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn session_directory_listing_is_bounded_and_reports_truncation() {
+        let root = fixture("bounded");
+        for name in ["one.docx", "two.docx", "three.docx", "four.docx"] {
+            std::fs::write(root.join(name), b"synthetic").expect("file");
+        }
         let before = std::fs::read_dir(&root).expect("read dir").count();
 
         let mut session = Session::new(Document::new());
@@ -103,8 +138,6 @@ mod tests {
         assert_eq!(entries.len(), 3);
         assert_eq!(result["limit"], json!(3));
         assert_eq!(result["truncated"], json!(true));
-        assert_eq!(entries[0]["kind"], json!("directory"));
-        assert!(entries.iter().all(|entry| entry["path"].is_string()));
         assert_eq!(
             std::fs::read_dir(&root).expect("still readable").count(),
             before,
