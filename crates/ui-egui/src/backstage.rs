@@ -96,8 +96,32 @@ pub(crate) struct PersonalListing {
     templates: Vec<PersonalTemplate>,
 }
 
-/// What the File page keeps for its window between passes: the errors it shows, the personal
-/// template listing and the New page's search text.
+/// One file or folder shown by the Office Explorer. The path is the canonical,
+/// workspace-bounded path returned by the engine; the UI never constructs it.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OfficeExplorerEntry {
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) directory: bool,
+    pub(crate) size: u64,
+}
+
+/// The Open page's cached Office Explorer state. Directory reads happen only when the
+/// workspace/path changes or the user presses Refresh, never on every UI frame.
+#[derive(Default)]
+pub(crate) struct OfficeExplorerState {
+    pub(crate) configured_root: Option<String>,
+    pub(crate) canonical_root: Option<String>,
+    pub(crate) current_path: Option<String>,
+    pub(crate) entries: Vec<OfficeExplorerEntry>,
+    pub(crate) query: String,
+    pub(crate) error: Option<String>,
+    pub(crate) truncated: bool,
+    pub(crate) loaded: bool,
+}
+
+/// What the File page keeps for its window between passes: page errors, personal
+/// templates, New-page search, and the cached Office Explorer listing.
 #[derive(Default)]
 pub(crate) struct BackstageState {
     /// Ask for the first template's keyboard focus once, on the initial Home page only.
@@ -114,6 +138,8 @@ pub(crate) struct BackstageState {
     personal: Option<PersonalListing>,
     /// The New page's search text.
     pub(crate) query: String,
+    /// Cached local Office Explorer listing for this window.
+    pub(crate) office_explorer: OfficeExplorerState,
 }
 
 impl BackstageState {
