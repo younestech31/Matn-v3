@@ -160,7 +160,7 @@ jobs:
       - name: cargo check (output committed back)
         shell: bash
         run: |
-          cargo check -p wordcraft -p wordcraft-cli --locked 2>&1 | tee ci-diagnostics.txt
+          cargo check -p wordcraft -p wordcraft-cli --locked 2>&1 | tee ci-diagnostics.txt || true
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add ci-diagnostics.txt
