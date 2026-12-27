@@ -38,11 +38,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # No `toolchain:` input: dtolnay-rust-toolchain reads rust-toolchain.toml,
-      # which pins the workspace MSRV channel (1.95.0) plus rustfmt/clippy — CI
-      # must never float on whatever `stable` means this week.
+      # Pinned explicitly (and mirrored in rust-toolchain.toml for local rustup):
+      # CI must never float on whatever `stable` means this week.
       - name: Install Rust
         uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: 1.95.0
+          components: rustfmt, clippy
       # Cargo cache: dependencies only (workspace crates are rebuilt each run).
       # Saved from main only — a PR run's cache would only ever serve that same
       # PR's reruns — and saved on failure too, so a red run still leaves a warm
@@ -95,6 +97,8 @@ jobs:
           persist-credentials: false
       - name: Install Rust
         uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: 1.95.0
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
       - name: Audit the locked tree
