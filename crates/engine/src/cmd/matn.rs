@@ -736,19 +736,8 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let pending = pending_path(&target);
     crate::file_access::check_write(&target.to_string_lossy()).map_err(CmdError::Failed)?;
     let snapshot = (s.doc.clone(), s.path.clone(), s.dirty);
-    let outcome = approve_finish(
-        s,
-        &mut db,
-        contract.id,
-        &contract.reference,
-        revision,
-        &number,
-        &signer,
-        &now,
-        lock_tags.as_ref(),
-        &target,
-        &pending,
-    );
+    let outcome =
+        approve_finish(s, &mut db, contract.id, &contract.reference, revision, &number, &signer, &now, lock_tags.as_ref(), &target, &pending);
     let (hash, approval) = match outcome {
         Ok(done) => done,
         Err(e) => {

@@ -66,299 +66,299 @@ help: Check that the patched package version and available features are compatib
       what is locked in the Cargo.lock file, run `cargo update` to use the new
       version. This may also occur with an optional dependency that is not enabled.
  Downloading crates ...
-  Downloaded arrayref v0.3.9
-  Downloaded alloc-stdlib v0.3.0
-  Downloaded adler2 v2.0.1
-  Downloaded ambient-authority v0.0.2
-  Downloaded color v0.3.3
-  Downloaded alloc-no-stdlib v3.0.0
-  Downloaded alloc-no-stdlib v2.0.4
-  Downloaded alloc-stdlib v0.2.4
-  Downloaded cobs v0.3.0
-  Downloaded cpubits v0.1.1
-  Downloaded cpufeatures v0.2.17
-  Downloaded crypto-common v0.2.2
-  Downloaded color_quant v1.1.0
-  Downloaded equivalent v1.0.3
-  Downloaded stable_deref_trait v1.2.1
-  Downloaded embedded-io v0.6.1
-  Downloaded fs-set-times v0.20.4
-  Downloaded form_urlencoded v1.2.3
-  Downloaded core_maths v0.1.1
-  Downloaded generic-array v0.14.7
-  Downloaded autocfg v1.5.2
-  Downloaded either v1.19.0
-  Downloaded cfg-if v1.0.5
-  Downloaded unicode-bidi v0.3.18
-  Downloaded float-cmp v0.9.0
-  Downloaded embedded-io v0.4.0
-  Downloaded bit_field v0.10.4
-  Downloaded block-buffer v0.12.3
-  Downloaded block-buffer v0.10.4
-  Downloaded crypto-common v0.1.7
-  Downloaded byteorder-lite v0.1.0
-  Downloaded core_detect v1.0.0
-  Downloaded cmov v0.5.4
-  Downloaded digest v0.10.7
-  Downloaded fallible-streaming-iterator v0.1.9
-  Downloaded displaydoc v0.2.7
-  Downloaded fax v0.2.7
-  Downloaded font-types v0.11.3
-  Downloaded arrayvec v0.7.9
-  Downloaded bytemuck_derive v1.12.1
-  Downloaded maybe-owned v0.3.4
-  Downloaded fdeflate v0.3.7
-  Downloaded foldhash v0.2.0
-  Downloaded guillotiere v0.7.0
-  Downloaded hashlink v0.9.1
-  Downloaded typed-path v0.13.0
-  Downloaded windows-link v0.2.1
-  Downloaded cipher v0.5.3
   Downloaded constant_time_eq v0.6.2
-  Downloaded cpufeatures v0.3.2
-  Downloaded crossbeam-deque v0.8.8
-  Downloaded ctutils v0.4.9
-  Downloaded digest v0.11.3
-  Downloaded fallible-iterator v0.3.0
-  Downloaded filetime v0.2.30
-  Downloaded hmac v0.13.0
-  Downloaded icu_decimal v2.3.0
-  Downloaded idna_adapter v1.2.2
-  Downloaded io-lifetimes v2.0.4
-  Downloaded percent-encoding v2.3.2
-  Downloaded untrusted v0.9.0
-  Downloaded windows-result v0.4.1
-  Downloaded zerofrom v0.1.8
-  Downloaded ahash v0.8.17
-  Downloaded bitflags v2.13.2
-  Downloaded crossbeam-epoch v0.9.21
-  Downloaded crossbeam-utils v0.8.23
-  Downloaded find-msvc-tools v0.1.18
-  Downloaded font-types v0.12.7
-  Downloaded getrandom v0.2.17
-  Downloaded getrandom v0.3.4
-  Downloaded getrandom v0.4.4
-  Downloaded gif v0.14.2
-  Downloaded half v2.7.1
-  Downloaded hybrid-array v0.4.16
-  Downloaded jpeg-encoder v0.7.1
-  Downloaded memmap2 v0.9.12
-  Downloaded peniko v0.6.1
-  Downloaded rustc-hash v2.1.5
-  Downloaded scopeguard v1.2.0
-  Downloaded serde_spanned v1.1.3
-  Downloaded utf8_iter v1.1.0
-  Downloaded windows-link v0.101.0
-  Downloaded winx v0.36.5
-  Downloaded bytemuck v1.25.2
-  Downloaded const-oid v0.10.3
-  Downloaded glifo v0.3.0
-  Downloaded chardetng v1.0.0
-  Downloaded crc32fast v1.5.6
-  Downloaded fixed_decimal v0.7.3
-  Downloaded once_cell v1.21.4
-  Downloaded quote v1.0.47
-  Downloaded fontique v0.11.1
-  Downloaded pkg-config v0.3.34
-  Downloaded rustversion v1.0.23
-  Downloaded siphasher v1.0.6
-  Downloaded utf16_iter v1.1.0
-  Downloaded windows-strings v0.5.1
-  Downloaded base64 v0.22.1
-  Downloaded bytes v1.12.2
-  Downloaded calendrical_calculations v0.2.4
-  Downloaded cap-primitives v4.0.3
-  Downloaded euclid v0.22.14
-  Downloaded flate2 v1.1.11
-  Downloaded hayro-jpeg2000 v0.3.5
-  Downloaded httparse v1.10.1
-  Downloaded aes v0.9.4
-  Downloaded crossbeam-channel v0.5.17
-  Downloaded sha2 v0.11.3
-  Downloaded utf8-zero v0.8.1
-  Downloaded windows-interface v0.59.3
-  Downloaded base64 v0.23.1
-  Downloaded bumpalo v3.20.4
-  Downloaded hashbrown v0.14.5
-  Downloaded http v1.6.0
-  Downloaded icu_collections v2.3.0
-  Downloaded icu_provider_adapters v2.3.0
-  Downloaded memchr v2.8.4
-  Downloaded windows-numerics v0.3.1
-  Downloaded write16 v1.0.0
-  Downloaded zeroize_derive v1.5.0
-  Downloaded aho-corasick v1.1.5
-  Downloaded brotli-decompressor v5.0.3
-  Downloaded cc v1.16.0
-  Downloaded hashbrown v0.17.2
-  Downloaded fearless_simd v0.4.1
-  Downloaded lebe v0.5.3
-  Downloaded litemap v0.8.3
-  Downloaded multiversion v0.8.1
-  Downloaded windows-implement v0.60.2
-  Downloaded icu_datetime v2.3.0
-  Downloaded io-lifetimes v3.0.2
-  Downloaded unicode-linebreak v0.1.5
-  Downloaded winapi-util v0.1.11
-  Downloaded quick-xml v0.41.0
-  Downloaded chrono v0.4.46
-  Downloaded exr v1.74.3
-  Downloaded log v0.4.35
-  Downloaded parlance v0.1.2
-  Downloaded postcard v1.2.0
-  Downloaded rayon-core v1.13.0
-  Downloaded simd-adler32 v0.3.10
-  Downloaded syn v2.0.119
-  Downloaded harfrust v0.13.3
-  Downloaded ordered-channel v1.2.0
-  Downloaded rustls-pki-types v1.16.0
-  Downloaded sha2 v0.10.9
-  Downloaded shlex v2.0.1
-  Downloaded zerofrom-derive v0.1.8
-  Downloaded brotli-decompressor v6.4.2
-  Downloaded windows-registry v0.6.1
   Downloaded version_check v0.9.5
-  Downloaded regex-syntax v0.8.12
-  Downloaded harfrust v0.16.2
-  Downloaded icu_locale_fallback_data v2.3.0
-  Downloaded rusqlite v0.32.1
-  Downloaded thread_local v1.1.10
+  Downloaded crossbeam-deque v0.8.8
   Downloaded toml_writer v1.2.0+spec-1.1.0
-  Downloaded windows-threading v0.2.1
-  Downloaded inout v0.2.6
+  Downloaded brotli-decompressor v5.0.3
+  Downloaded byteorder-lite v0.1.0
   Downloaded writeable v0.6.4
-  Downloaded skrifa v0.49.0
-  Downloaded utf_types v1.0.0
-  Downloaded windows-collections v0.3.2
-  Downloaded wuff v0.2.10
-  Downloaded yoke-derive v0.8.4
-  Downloaded zmij v1.0.23
-  Downloaded encoding_rs v0.8.44
-  Downloaded libm v0.2.16
-  Downloaded multiversion-macros v0.8.1
-  Downloaded proc-macro-crate v3.5.0
-  Downloaded tinystr v0.8.5
-  Downloaded read-fonts v0.43.3
-  Downloaded potential_utf v0.1.6
-  Downloaded target-features v0.1.6
-  Downloaded kurbo v0.13.2
-  Downloaded rustls v0.23.49
-  Downloaded read-fonts v0.39.2
-  Downloaded read-fonts v0.41.0
-  Downloaded regex v1.13.2
-  Downloaded web-time v1.1.0
-  Downloaded zeroize v1.9.2
-  Downloaded zerovec-derive v0.11.7
-  Downloaded zune-jpegxl v0.5.2
-  Downloaded brotli v9.1.6
-  Downloaded icu_calendar v2.3.0
-  Downloaded icu_provider_blob v2.3.0
-  Downloaded imagesize v0.14.0
-  Downloaded linebender_resource_handle v0.1.1
-  Downloaded windows-future v0.3.2
-  Downloaded subtle v2.6.1
-  Downloaded thiserror-impl v2.0.24
-  Downloaded toml_datetime v1.1.3+spec-1.1.0
-  Downloaded unicode-script v0.5.9
-  Downloaded windows-core v0.62.2
-  Downloaded itoa v1.0.19
-  Downloaded weezl v0.1.12
-  Downloaded unicode-ident v1.0.27
-  Downloaded quick-error v2.0.1
-  Downloaded thiserror v2.0.24
-  Downloaded yoke v0.8.4
-  Downloaded zune-core v0.5.6
-  Downloaded strict-num v0.1.1
-  Downloaded icu_locale_fallback v2.3.0
-  Downloaded icu_pattern v0.5.1
-  Downloaded io-extras v0.19.1
-  Downloaded sha1 v0.11.0
-  Downloaded subsetter v0.2.6
-  Downloaded tiny-skia-path v0.12.0
-  Downloaded toml_parser v1.1.7+spec-1.1.0
-  Downloaded tinyvec v1.13.3
-  Downloaded rayon v1.12.0
-  Downloaded toml v1.1.8+spec-1.1.0
   Downloaded icu_time v2.3.0
-  Downloaded icu_plurals v2.3.0
-  Downloaded sys-locale v0.3.2
-  Downloaded icu_provider v2.3.1
-  Downloaded md4 v0.11.0
-  Downloaded toml_edit v0.25.22+spec-1.1.0
-  Downloaded xmp-writer v0.3.4
-  Downloaded multiversion_no_op v1.0.0
-  Downloaded sha1 v0.10.7
-  Downloaded simdutf8 v0.1.5
-  Downloaded synstructure v0.14.0
-  Downloaded md-5 v0.10.6
-  Downloaded polycool v0.4.0
-  Downloaded proc-macro2 v1.0.109
-  Downloaded miniz_oxide v0.9.1
-  Downloaded num-traits v0.2.19
-  Downloaded ipnet v2.12.3
-  Downloaded png v0.18.1
-  Downloaded qoi v0.4.1
-  Downloaded ryu v1.0.23
-  Downloaded serde v1.0.230
-  Downloaded serde_core v1.0.230
-  Downloaded serde_derive v1.0.230
-  Downloaded icu_locale_core v2.3.0
-  Downloaded icu_normalizer_data v2.3.0
-  Downloaded image-webp v0.2.5
-  Downloaded roxmltree v0.21.3
-  Downloaded smallvec v1.16.7
-  Downloaded tar v0.4.47
-  Downloaded zerotrie v0.2.5
-  Downloaded zune-inflate v0.2.56
-  Downloaded icu_properties v2.3.0
-  Downloaded miniz_oxide v0.8.9
-  Downloaded typenum v1.20.1
-  Downloaded ureq-proto v0.7.2
-  Downloaded url v2.5.9
-  Downloaded indexmap v2.15.0
-  Downloaded rustls-webpki v0.103.17
-  Downloaded tiff v0.11.3
-  Downloaded vello_cpu v0.2.0
   Downloaded zerovec v0.11.9
-  Downloaded ruzstd v0.9.1
-  Downloaded unicode-normalization v0.1.26
+  Downloaded alloc-no-stdlib v2.0.4
+  Downloaded block-buffer v0.12.3
+  Downloaded cfg-if v1.0.5
+  Downloaded crypto-common v0.1.7
+  Downloaded adler2 v2.0.1
+  Downloaded zune-jpegxl v0.5.2
+  Downloaded alloc-no-stdlib v3.0.0
+  Downloaded cpufeatures v0.3.2
+  Downloaded block-buffer v0.10.4
+  Downloaded fdeflate v0.3.7
+  Downloaded find-msvc-tools v0.1.18
+  Downloaded digest v0.10.7
+  Downloaded cpubits v0.1.1
+  Downloaded ahash v0.8.17
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded bytes v1.12.2
+  Downloaded bit_field v0.10.4
+  Downloaded cap-primitives v4.0.3
+  Downloaded font-types v0.11.3
+  Downloaded aes v0.9.4
+  Downloaded cobs v0.3.0
+  Downloaded glifo v0.3.0
+  Downloaded crossbeam-epoch v0.9.21
+  Downloaded foldhash v0.2.0
+  Downloaded filetime v0.2.30
+  Downloaded core_detect v1.0.0
+  Downloaded crypto-common v0.2.2
+  Downloaded displaydoc v0.2.7
+  Downloaded fs-set-times v0.20.4
+  Downloaded icu_datetime v2.3.0
+  Downloaded alloc-stdlib v0.2.4
+  Downloaded arrayvec v0.7.9
+  Downloaded ambient-authority v0.0.2
+  Downloaded color_quant v1.1.0
+  Downloaded subtle v2.6.1
+  Downloaded embedded-io v0.4.0
+  Downloaded sha1 v0.11.0
+  Downloaded autocfg v1.5.2
+  Downloaded core_maths v0.1.1
+  Downloaded fallible-streaming-iterator v0.1.9
+  Downloaded float-cmp v0.9.0
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded tinystr v0.8.5
+  Downloaded windows-implement v0.60.2
+  Downloaded hashlink v0.9.1
+  Downloaded embedded-io v0.6.1
+  Downloaded equivalent v1.0.3
   Downloaded unicode-segmentation v1.14.0
-  Downloaded vello_common v0.2.0
-  Downloaded zerocopy-derive v0.8.66
+  Downloaded windows-collections v0.3.2
+  Downloaded alloc-stdlib v0.3.0
+  Downloaded utf16_iter v1.1.0
+  Downloaded zerofrom v0.1.8
+  Downloaded arrayref v0.3.9
+  Downloaded cmov v0.5.4
+  Downloaded fallible-iterator v0.3.0
+  Downloaded guillotiere v0.7.0
+  Downloaded digest v0.11.3
+  Downloaded icu_decimal v2.3.0
+  Downloaded subsetter v0.2.6
+  Downloaded wuff v0.2.10
+  Downloaded font-types v0.12.7
+  Downloaded thread_local v1.1.10
+  Downloaded unicode-linebreak v0.1.5
+  Downloaded either v1.19.0
+  Downloaded generic-array v0.14.7
+  Downloaded bytemuck_derive v1.12.1
+  Downloaded ordered-channel v1.2.0
+  Downloaded siphasher v1.0.6
+  Downloaded hmac v0.13.0
+  Downloaded windows-numerics v0.3.1
+  Downloaded zerovec-derive v0.11.7
+  Downloaded icu_locale_fallback_data v2.3.0
+  Downloaded md-5 v0.10.6
+  Downloaded httparse v1.10.1
+  Downloaded memmap2 v0.9.12
+  Downloaded unicode-bidi v0.3.18
+  Downloaded utf8_iter v1.1.0
+  Downloaded base64 v0.23.1
+  Downloaded zerofrom-derive v0.1.8
+  Downloaded icu_provider_adapters v2.3.0
+  Downloaded bytemuck v1.25.2
+  Downloaded cipher v0.5.3
+  Downloaded const-oid v0.10.3
+  Downloaded fax v0.2.7
+  Downloaded getrandom v0.3.4
+  Downloaded gif v0.14.2
+  Downloaded multiversion_no_op v1.0.0
+  Downloaded quick-error v2.0.1
+  Downloaded bitflags v2.13.2
+  Downloaded form_urlencoded v1.2.3
+  Downloaded weezl v0.1.12
+  Downloaded zeroize v1.9.2
+  Downloaded cpufeatures v0.2.17
+  Downloaded crc32fast v1.5.6
+  Downloaded flate2 v1.1.11
+  Downloaded io-lifetimes v2.0.4
+  Downloaded quote v1.0.47
+  Downloaded chardetng v1.0.0
+  Downloaded imagesize v0.14.0
+  Downloaded fixed_decimal v0.7.3
+  Downloaded getrandom v0.4.4
+  Downloaded ctutils v0.4.9
+  Downloaded log v0.4.35
+  Downloaded num-traits v0.2.19
+  Downloaded peniko v0.6.1
+  Downloaded bumpalo v3.20.4
+  Downloaded euclid v0.22.14
+  Downloaded hayro-jpeg2000 v0.3.5
+  Downloaded icu_plurals v2.3.0
+  Downloaded icu_properties v2.3.0
+  Downloaded unicode-script v0.5.9
+  Downloaded getrandom v0.2.17
+  Downloaded hybrid-array v0.4.16
+  Downloaded crossbeam-channel v0.5.17
+  Downloaded postcard v1.2.0
+  Downloaded half v2.7.1
+  Downloaded rustc-hash v2.1.5
+  Downloaded calendrical_calculations v0.2.4
+  Downloaded thiserror v2.0.24
+  Downloaded utf_types v1.0.0
+  Downloaded windows-future v0.3.2
+  Downloaded serde v1.0.230
+  Downloaded simd-adler32 v0.3.10
+  Downloaded http v1.6.0
+  Downloaded base64 v0.22.1
+  Downloaded utf8-zero v0.8.1
+  Downloaded icu_collections v2.3.0
+  Downloaded parlance v0.1.2
+  Downloaded exr v1.74.3
+  Downloaded multiversion-macros v0.8.1
+  Downloaded scopeguard v1.2.0
   Downloaded idna v1.1.0
-  Downloaded moxcms v0.8.2
+  Downloaded rustls-webpki v0.103.17
+  Downloaded cc v1.16.0
+  Downloaded hashbrown v0.14.5
+  Downloaded polycool v0.4.0
+  Downloaded qoi v0.4.1
+  Downloaded windows-result v0.4.1
+  Downloaded jpeg-encoder v0.7.1
+  Downloaded lebe v0.5.3
+  Downloaded proc-macro2 v1.0.109
+  Downloaded rusqlite v0.32.1
+  Downloaded ureq-proto v0.7.2
+  Downloaded winapi-util v0.1.11
+  Downloaded winx v0.36.5
+  Downloaded write16 v1.0.0
+  Downloaded yoke v0.8.4
+  Downloaded aho-corasick v1.1.5
+  Downloaded brotli-decompressor v6.4.2
+  Downloaded io-lifetimes v3.0.2
+  Downloaded toml_datetime v1.1.3+spec-1.1.0
+  Downloaded windows-link v0.101.0
+  Downloaded multiversion v0.8.1
+  Downloaded windows-strings v0.5.1
+  Downloaded windows-link v0.2.1
+  Downloaded icu_locale_fallback v2.3.0
+  Downloaded synstructure v0.14.0
+  Downloaded untrusted v0.9.0
+  Downloaded chrono v0.4.46
+  Downloaded idna_adapter v1.2.2
+  Downloaded libm v0.2.16
+  Downloaded md4 v0.11.0
+  Downloaded percent-encoding v2.3.2
+  Downloaded strict-num v0.1.1
+  Downloaded linebender_resource_handle v0.1.1
+  Downloaded tiny-skia-path v0.12.0
+  Downloaded inout v0.2.6
+  Downloaded tar v0.4.47
+  Downloaded thiserror-impl v2.0.24
+  Downloaded hashbrown v0.17.2
+  Downloaded rayon-core v1.13.0
+  Downloaded web-time v1.1.0
+  Downloaded pkg-config v0.3.34
+  Downloaded windows-threading v0.2.1
+  Downloaded icu_locale_core v2.3.0
+  Downloaded png v0.18.1
+  Downloaded roxmltree v0.21.3
+  Downloaded shlex v2.0.1
+  Downloaded unicode-ident v1.0.27
+  Downloaded windows-interface v0.59.3
+  Downloaded zune-core v0.5.6
+  Downloaded sys-locale v0.3.2
+  Downloaded typed-path v0.13.0
+  Downloaded icu_provider v2.3.1
+  Downloaded toml v1.1.8+spec-1.1.0
+  Downloaded windows-core v0.62.2
+  Downloaded xmp-writer v0.3.4
+  Downloaded miniz_oxide v0.8.9
+  Downloaded miniz_oxide v0.9.1
+  Downloaded rustls-pki-types v1.16.0
+  Downloaded ryu v1.0.23
+  Downloaded target-features v0.1.6
+  Downloaded tiff v0.11.3
+  Downloaded tinyvec v1.13.3
+  Downloaded typenum v1.20.1
+  Downloaded zerotrie v0.2.5
+  Downloaded zmij v1.0.23
+  Downloaded toml_edit v0.25.22+spec-1.1.0
+  Downloaded toml_parser v1.1.7+spec-1.1.0
+  Downloaded url v2.5.9
+  Downloaded vello_common v0.2.0
+  Downloaded zune-inflate v0.2.56
+  Downloaded icu_normalizer_data v2.3.0
   Downloaded icu_properties_data v2.3.0
+  Downloaded indexmap v2.15.0
+  Downloaded serde_spanned v1.1.3
+  Downloaded simdutf8 v0.1.5
+  Downloaded unicode-normalization v0.1.26
+  Downloaded vello_cpu v0.2.0
+  Downloaded kurbo v0.13.2
+  Downloaded quick-xml v0.41.0
+  Downloaded potential_utf v0.1.6
+  Downloaded ruzstd v0.9.1
+  Downloaded winnow v1.0.5
+  Downloaded moxcms v0.8.2
   Downloaded ureq v3.5.2
   Downloaded webpki-roots v1.0.12
-  Downloaded winnow v1.0.5
-  Downloaded serde_json v1.0.157
-  Downloaded zlib-rs v0.6.10
-  Downloaded skrifa v0.42.1
-  Downloaded skrifa v0.47.0
-  Downloaded vcpkg v0.2.15
-  Downloaded zip v9.10.1
-  Downloaded skrifa v0.44.0
-  Downloaded write-fonts v0.48.1
   Downloaded zune-jpeg v0.5.19
-  Downloaded regex-automata v0.4.19
-  Downloaded image v0.25.10
+  Downloaded rustversion v1.0.23
+  Downloaded serde_derive v1.0.230
+  Downloaded sha1 v0.10.7
+  Downloaded write-fonts v0.48.1
+  Downloaded zip v9.10.1
+  Downloaded zlib-rs v0.6.10
+  Downloaded fearless_simd v0.4.1
   Downloaded syn v3.0.10
-  Downloaded pxfm v0.2.4
-  Downloaded zerocopy v0.8.66
-  Downloaded icu_normalizer v2.3.0
+  Downloaded vcpkg v0.2.15
+  Downloaded fontique v0.11.1
+  Downloaded regex v1.13.2
+  Downloaded syn v2.0.119
+  Downloaded image v0.25.10
+  Downloaded itoa v1.0.19
+  Downloaded regex-syntax v0.8.12
+  Downloaded rustls v0.23.49
+  Downloaded harfrust v0.13.3
+  Downloaded harfrust v0.16.2
+  Downloaded skrifa v0.42.1
+  Downloaded image-webp v0.2.5
+  Downloaded rayon v1.12.0
   Downloaded read-fonts v0.44.0
+  Downloaded icu_normalizer v2.3.0
+  Downloaded zerocopy v0.8.66
+  Downloaded skrifa v0.49.0
+  Downloaded sha2 v0.10.9
+  Downloaded memchr v2.8.4
+  Downloaded brotli v9.1.6
+  Downloaded serde_json v1.0.157
+  Downloaded skrifa v0.44.0
+  Downloaded zeroize_derive v1.5.0
+  Downloaded yoke-derive v0.8.4
+  Downloaded icu_provider_blob v2.3.0
+  Downloaded serde_core v1.0.230
+  Downloaded read-fonts v0.43.3
+  Downloaded icu_calendar v2.3.0
+  Downloaded zerocopy-derive v0.8.66
+  Downloaded regex-automata v0.4.19
+  Downloaded pxfm v0.2.4
+  Downloaded skrifa v0.47.0
   Downloaded winsafe v0.0.29
-  Downloaded read-fonts v0.46.0
+  Downloaded proc-macro-crate v3.5.0
   Downloaded read-fonts v0.47.0
-  Downloaded ring v0.17.14
+  Downloaded read-fonts v0.46.0
+  Downloaded read-fonts v0.41.0
   Downloaded pdf-writer v0.15.0
-  Downloaded windows-sys v0.61.2
-  Downloaded windows-sys v0.101.0
+  Downloaded color v0.3.3
+  Downloaded sha2 v0.11.3
+  Downloaded ring v0.17.14
+  Downloaded read-fonts v0.39.2
   Downloaded libsqlite3-sys v0.30.1
+  Downloaded icu_pattern v0.5.1
+  Downloaded litemap v0.8.3
+  Downloaded windows-sys v0.61.2
+  Downloaded windows-registry v0.6.1
   Downloaded windows v0.62.2
+  Downloaded windows-sys v0.101.0
+  Downloaded once_cell v1.21.4
+  Downloaded smallvec v1.16.7
+  Downloaded io-extras v0.19.1
+  Downloaded maybe-owned v0.3.4
+  Downloaded encoding_rs v0.8.44
+  Downloaded ipnet v2.12.3
    Compiling proc-macro2 v1.0.109
-   Compiling quote v1.0.47
    Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
    Compiling serde_core v1.0.230
    Compiling serde v1.0.230
     Checking cfg-if v1.0.5
@@ -368,8 +368,8 @@ help: Check that the patched package version and available features are compatib
     Checking memchr v2.8.4
     Checking windows-link v0.2.1
     Checking miniz_oxide v0.9.1
-   Compiling autocfg v1.5.2
    Compiling crc32fast v1.5.6
+   Compiling autocfg v1.5.2
    Compiling syn v3.0.10
    Compiling syn v2.0.119
    Compiling num-traits v0.2.19
@@ -378,9 +378,9 @@ help: Check that the patched package version and available features are compatib
    Compiling synstructure v0.14.0
     Checking flate2 v1.1.11
     Checking either v1.19.0
-    Checking bitflags v2.13.2
     Checking log v0.4.35
     Checking typenum v1.20.1
+    Checking bitflags v2.13.2
     Checking foldhash v0.2.0
    Compiling zerocopy v0.8.66
     Checking writeable v0.6.4
@@ -393,10 +393,10 @@ help: Check that the patched package version and available features are compatib
     Checking zune-core v0.5.6
     Checking fdeflate v0.3.7
     Checking once_cell v1.21.4
-    Checking weezl v0.1.12
+   Compiling zmij v1.0.23
     Checking quick-error v2.0.1
     Checking arrayvec v0.7.9
-   Compiling zmij v1.0.23
+    Checking weezl v0.1.12
     Checking polycool v0.4.0
     Checking png v0.18.1
     Checking zune-jpeg v0.5.19
@@ -415,24 +415,25 @@ help: Check that the patched package version and available features are compatib
     Checking pxfm v0.2.4
     Checking windows-sys v0.101.0
     Checking moxcms v0.8.2
-    Checking equivalent v1.0.3
    Compiling crossbeam-epoch v0.9.21
     Checking unicode-segmentation v1.14.0
+    Checking equivalent v1.0.3
     Checking indexmap v2.15.0
     Checking hybrid-array v0.4.16
-   Compiling crossbeam-deque v0.8.8
     Checking utf_types v1.0.0
+   Compiling crossbeam-deque v0.8.8
     Checking crypto-common v0.1.7
     Checking block-buffer v0.10.4
    Compiling rayon-core v1.13.0
     Checking digest v0.10.7
     Checking utf8_iter v1.1.0
    Compiling constant_time_eq v0.6.2
+   Compiling icu_normalizer_data v2.3.0
    Compiling getrandom v0.4.4
    Compiling icu_properties_data v2.3.0
-   Compiling icu_normalizer_data v2.3.0
     Checking crypto-common v0.2.2
    Compiling encoding_rs v0.8.44
+    Checking alloc-no-stdlib v3.0.0
    Compiling target-features v0.1.6
    Compiling serde_derive v1.0.230
    Compiling thiserror-impl v2.0.24
@@ -451,26 +452,25 @@ help: Check that the patched package version and available features are compatib
     Checking kurbo v0.13.2
    Compiling zeroize_derive v1.5.0
     Checking craft-xml v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-    Checking font-types v0.12.7
     Checking qoi v0.4.1
-    Checking alloc-no-stdlib v3.0.0
+    Checking font-types v0.12.7
     Checking alloc-stdlib v0.3.0
     Checking zerovec v0.11.9
     Checking utf16_iter v1.1.0
     Checking roxmltree v0.21.3
     Checking write16 v1.0.0
-   Compiling multiversion_no_op v1.0.0
-    Checking typed-path v0.13.0
-    Checking tinystr v0.8.5
-    Checking icu_locale_core v2.3.0
-    Checking zerotrie v0.2.5
-    Checking potential_utf v0.1.6
-    Checking icu_provider v2.3.1
-    Checking icu_collections v2.3.0
-    Checking scopeguard v1.2.0
     Checking core_detect v1.0.0
+    Checking scopeguard v1.2.0
     Checking simdutf8 v0.1.5
+    Checking tinystr v0.8.5
+    Checking zerotrie v0.2.5
+    Checking icu_locale_core v2.3.0
+    Checking potential_utf v0.1.6
+    Checking icu_collections v2.3.0
+    Checking typed-path v0.13.0
+    Checking icu_provider v2.3.1
     Checking cmov v0.5.4
+   Compiling multiversion_no_op v1.0.0
     Checking ctutils v0.4.9
     Checking icu_properties v2.3.0
     Checking icu_normalizer v2.3.0
@@ -479,19 +479,19 @@ help: Check that the patched package version and available features are compatib
     Checking rayon v1.12.0
     Checking block-buffer v0.12.3
     Checking windows-result v0.4.1
-    Checking zeroize v1.9.2
     Checking windows-strings v0.5.1
-    Checking zip v9.10.1
-    Checking fearless_simd v0.4.1
-    Checking craft-codepage v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-   Compiling find-msvc-tools v0.1.18
-    Checking const-oid v0.10.3
+    Checking zeroize v1.9.2
     Checking cpufeatures v0.2.17
-   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.18
+    Checking craft-codepage v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+    Checking zip v9.10.1
+    Checking const-oid v0.10.3
    Compiling cpufeatures v0.3.2
+   Compiling shlex v2.0.1
+    Checking fearless_simd v0.4.1
+    Checking craft-zip v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
    Compiling cc v1.16.0
     Checking digest v0.11.3
-    Checking craft-zip v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-wordmodel v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking md-5 v0.10.6
    Compiling winnow v1.0.5
@@ -505,47 +505,47 @@ help: Check that the patched package version and available features are compatib
     Checking craft-color v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking inout v0.2.6
     Checking zune-inflate v0.2.56
-   Compiling getrandom v0.3.4
     Checking lebe v0.5.3
     Checking bit_field v0.10.4
+   Compiling getrandom v0.3.4
    Compiling libm v0.2.16
-    Checking cipher v0.5.3
     Checking craft-color-transform v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+    Checking cipher v0.5.3
     Checking hayro-jpeg2000 v0.3.5
     Checking craft-dds v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-    Checking idna_adapter v1.2.2
-   Compiling windows-interface v0.59.3
-   Compiling windows-implement v0.60.2
     Checking half v2.7.1
+    Checking idna_adapter v1.2.2
+   Compiling windows-implement v0.60.2
+   Compiling windows-interface v0.59.3
     Checking tiff v0.11.3
     Checking image v0.25.10
     Checking craft-tiff v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-metadata v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-jpeg v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking zune-jpegxl v0.5.2
-    Checking jpeg-encoder v0.7.1
-    Checking cpubits v0.1.1
     Checking bytes v1.12.2
+    Checking cpubits v0.1.1
+    Checking jpeg-encoder v0.7.1
     Checking aes v0.9.4
     Checking idna v1.1.0
     Checking form_urlencoded v1.2.3
-    Checking sha2 v0.11.3
     Checking sha1 v0.11.0
+    Checking sha2 v0.11.3
     Checking hmac v0.13.0
     Checking serde_spanned v1.1.3
     Checking linebender_resource_handle v0.1.1
     Checking toml v1.1.8+spec-1.1.0
-    Checking windows-core v0.62.2
     Checking core_maths v0.1.1
     Checking url v2.5.9
-    Checking craft-metafile v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+    Checking windows-core v0.62.2
     Checking craft-flow v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+    Checking craft-metafile v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
    Compiling ring v0.17.14
     Checking read-fonts v0.41.0
     Checking font-types v0.11.3
-    Checking craft-cfb v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
    Compiling icu_locale_fallback_data v2.3.0
     Checking alloc-no-stdlib v2.0.4
+    Checking craft-cfb v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking alloc-stdlib v0.2.4
     Checking read-fonts v0.39.2
     Checking calendrical_calculations v0.2.4
@@ -553,44 +553,44 @@ help: Check that the patched package version and available features are compatib
     Checking exr v1.74.3
     Checking windows-registry v0.6.1
     Checking fixed_decimal v0.7.3
+    Checking windows-threading v0.2.1
     Checking windows-sys v0.61.2
     Checking craft-image-codecs v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-    Checking windows-threading v0.2.1
     Checking windows-future v0.3.2
-   Compiling craft-proof v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
    Compiling brotli v9.1.6
-    Checking icu_calendar v2.3.0
+   Compiling craft-proof v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking wordcraft-geom v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\geom)
     Checking wordcraft-doc v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\doc)
+    Checking icu_calendar v2.3.0
     Checking brotli-decompressor v5.0.3
     Checking craft-offcrypto v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-    Checking windows-collections v0.3.2
     Checking windows-numerics v0.3.1
+    Checking windows-collections v0.3.2
     Checking wuff v0.2.10
     Checking rustls-pki-types v1.16.0
     Checking chardetng v1.0.0
-    Checking read-fonts v0.46.0
     Checking read-fonts v0.47.0
+    Checking read-fonts v0.46.0
     Checking color v0.3.3
    Compiling ahash v0.8.17
     Checking euclid v0.22.14
     Checking getrandom v0.2.17
-    Checking tinyvec v1.13.3
-   Compiling httparse v1.10.1
    Compiling wordcraft-fonts v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\fonts)
+   Compiling httparse v1.10.1
    Compiling io-lifetimes v3.0.2
-    Checking untrusted v0.9.0
+    Checking tinyvec v1.13.3
    Compiling io-lifetimes v2.0.4
+    Checking untrusted v0.9.0
     Checking unicode-normalization v0.1.26
     Checking guillotiere v0.7.0
     Checking peniko v0.6.1
    Compiling craft-i18n v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-mime v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking windows v0.62.2
-    Checking skrifa v0.49.0
-    Checking harfrust v0.16.2
-    Checking icu_time v2.3.0
     Checking icu_locale_fallback v2.3.0
+    Checking skrifa v0.49.0
+    Checking icu_time v2.3.0
+    Checking harfrust v0.16.2
     Checking icu_plurals v2.3.0
     Checking icu_decimal v2.3.0
     Checking skrifa v0.42.1
@@ -598,26 +598,26 @@ help: Check that the patched package version and available features are compatib
     Checking craft-opc v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking icu_pattern v0.5.1
     Checking craft-drawingml v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-    Checking unicode-script v0.5.9
-   Compiling rustls v0.23.49
-   Compiling pkg-config v0.3.34
     Checking ryu v1.0.23
-    Checking craft-sheet v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-   Compiling io-extras v0.19.1
-   Compiling vcpkg v0.2.15
-    Checking rustc-hash v2.1.5
     Checking strict-num v0.1.1
-   Compiling filetime v0.2.30
+    Checking craft-sheet v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling rustls v0.23.49
+    Checking rustc-hash v2.1.5
+   Compiling pkg-config v0.3.34
     Checking arrayref v0.3.9
-    Checking tiny-skia-path v0.12.0
+    Checking unicode-script v0.5.9
+   Compiling vcpkg v0.2.15
+   Compiling filetime v0.2.30
+   Compiling io-extras v0.19.1
     Checking subsetter v0.2.6
+    Checking tiny-skia-path v0.12.0
     Checking pdf-writer v0.15.0
     Checking icu_datetime v2.3.0
    Compiling libsqlite3-sys v0.30.1
     Checking icu_provider_adapters v2.3.0
     Checking vello_common v0.2.0
-    Checking rustls-webpki v0.103.17
    Compiling toml_edit v0.25.22+spec-1.1.0
+    Checking rustls-webpki v0.103.17
     Checking skrifa v0.44.0
     Checking http v1.6.0
     Checking icu_provider_blob v2.3.0
@@ -625,22 +625,22 @@ help: Check that the patched package version and available features are compatib
     Checking read-fonts v0.43.3
     Checking crossbeam-channel v0.5.17
     Checking float-cmp v0.9.0
-   Compiling cap-primitives v4.0.3
-    Checking memmap2 v0.9.12
+    Checking bumpalo v3.20.4
     Checking subtle v2.6.1
-    Checking sys-locale v0.3.2
-    Checking unicode-linebreak v0.1.5
     Checking base64 v0.22.1
-    Checking xmp-writer v0.3.4
+    Checking sys-locale v0.3.2
+    Checking siphasher v1.0.6
+    Checking memmap2 v0.9.12
+   Compiling cap-primitives v4.0.3
     Checking imagesize v0.14.0
     Checking parlance v0.1.2
-    Checking siphasher v1.0.6
-    Checking bumpalo v3.20.4
-    Checking krilla v0.8.2 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-    Checking fontique v0.11.1
-    Checking skrifa v0.47.0
+    Checking xmp-writer v0.3.4
+    Checking unicode-linebreak v0.1.5
     Checking wordcraft-layout v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\layout)
+    Checking krilla v0.8.2 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+    Checking skrifa v0.47.0
     Checking harfrust v0.13.3
+    Checking fontique v0.11.1
     Checking ordered-channel v1.2.0
     Checking glifo v0.3.0
     Checking ureq-proto v0.7.2
@@ -658,24 +658,24 @@ help: Check that the patched package version and available features are compatib
     Checking winx v0.36.5
     Checking aho-corasick v1.1.5
     Checking thread_local v1.1.10
+    Checking ambient-authority v0.0.2
     Checking ipnet v2.12.3
+    Checking web-time v1.1.0
+    Checking regex-syntax v0.8.12
     Checking utf8-zero v0.8.1
     Checking maybe-owned v0.3.4
-    Checking web-time v1.1.0
-    Checking ambient-authority v0.0.2
-    Checking regex-syntax v0.8.12
-    Checking craft-host v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-    Checking wordcraft-docx v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\docx)
     Checking craft-ods v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking ureq v3.5.2
-    Checking vello_cpu v0.2.0
+    Checking craft-host v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking regex-automata v0.4.19
+    Checking vello_cpu v0.2.0
+    Checking wordcraft-docx v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\docx)
     Checking craft-xls v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-doc-binary v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-   Compiling craft-ui-macros v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
-    Checking craft-atomic v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-markdown v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+    Checking craft-atomic v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-font-catalog v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
+   Compiling craft-ui-macros v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking tar v0.4.47
     Checking hashlink v0.9.1
     Checking craft-pdf v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
@@ -683,8 +683,8 @@ help: Check that the patched package version and available features are compatib
     Checking craft-latex v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-rtf v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking ruzstd v0.9.1
-    Checking fallible-streaming-iterator v0.1.9
     Checking fallible-iterator v0.3.0
+    Checking fallible-streaming-iterator v0.1.9
     Checking craft-tracked v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking craft-font-store v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking wordcraft-formats v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\formats)
@@ -696,6 +696,16 @@ help: Check that the patched package version and available features are compatib
     Checking rusqlite v0.32.1
     Checking craft-keymap v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
     Checking wordcraft-engine v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\engine)
+warning: variable does not need to be mutable
+   --> crates\engine\src\cmd\matn.rs:832:13
+    |
+832 |         let mut db = office::Office::open(&db_path)
+    |             ----^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
 warning: constant `UNAVAILABLE` is never used
   --> crates\engine\src\cmd\matn\office.rs:27:7
    |
@@ -704,6 +714,6 @@ warning: constant `UNAVAILABLE` is never used
    |
    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
 
-warning: `wordcraft-engine` (lib) generated 1 warning
-    Finished `dev` profile [optimized + debuginfo] target(s) in 5m 56s
+warning: `wordcraft-engine` (lib) generated 2 warnings (run `cargo fix --lib -p wordcraft-engine` to apply 1 suggestion)
+    Finished `dev` profile [optimized + debuginfo] target(s) in 5m 55s
 exit:0

@@ -149,8 +149,7 @@ impl Office {
             let conn = Connection::open(path).map_err(err)?;
             // Durable, contention-tolerant sidecar: WAL with full sync, a busy
             // timeout for the desktop+CLI overlap, and foreign keys on.
-            conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;")
-                .map_err(err)?;
+            conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON;").map_err(err)?;
             let office = Office { conn };
             office.migrate()?;
             Ok(office)
@@ -504,14 +503,12 @@ impl Office {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let tx = self.conn.transaction().map_err(err)?;
-            let removed = tx
-                .execute("DELETE FROM approvals WHERE contract_id = ?1 AND revision = ?2", params![contract_id, revision])
-                .map_err(err)?;
+            let removed =
+                tx.execute("DELETE FROM approvals WHERE contract_id = ?1 AND revision = ?2", params![contract_id, revision]).map_err(err)?;
             if removed == 0 {
                 return Err(format!("no approval record for contract {contract_id} revision {revision}"));
             }
-            tx.execute("UPDATE contracts SET state = 'DRAFTED', updated_at = ?2 WHERE id = ?1", params![contract_id, now])
-                .map_err(err)?;
+            tx.execute("UPDATE contracts SET state = 'DRAFTED', updated_at = ?2 WHERE id = ?1", params![contract_id, now]).map_err(err)?;
             tx.execute(
                 "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'approval_compensated', ?2, ?3)",
                 params![contract_id, format!("approval record for revision {revision} removed: final file could not be written"), now],
@@ -668,8 +665,7 @@ impl Office {
             }
             let from = contract.state.clone();
             let tx = self.conn.transaction().map_err(err)?;
-            tx.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now])
-                .map_err(err)?;
+            tx.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
             tx.execute(
                 "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'transition', ?2, ?3)",
                 params![contract_id, format!("{from} → {to}"), now],
