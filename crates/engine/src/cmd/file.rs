@@ -96,7 +96,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word or OpenDocument text file)}"#)
             .pure(),
         CommandSpec::new("file.listDirectory", "List Directory", "File › Open", explorer::list_directory)
-            .params(r#"{ "path": string (existing directory), "limit"?: integer (1..=500; default 200) } → { "path": string, "entries": [{ "name": string, "path": string, "kind": "directory" | "file", "size": integer, "modified": integer | null }], "limit": integer, "truncated": bool }"#)
+            .params(r#"{ "root": string (configured workspace root), "path": string (directory inside root), "limit"?: integer (1..=500; default 200) } → { "root": string, "path": string, "entries": [{ "name": string, "path": string, "kind": "directory" | "file", "size": integer, "modified": integer | null }], "limit": integer, "truncated": bool }"#)
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save)
             .key("Mod+S / Shift+F12 / Alt+Shift+F2")
