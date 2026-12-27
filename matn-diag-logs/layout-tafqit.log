@@ -60,13 +60,13 @@ help: Check that the patched package version and available features are compatib
       version. This may also occur with an optional dependency that is not enabled.
    Compiling proc-macro2 v1.0.109
    Compiling typenum v1.20.1
-   Compiling writeable v0.6.4
    Compiling litemap v0.8.3
+   Compiling writeable v0.6.4
    Compiling serde_json v1.0.157
-   Compiling foldhash v0.2.0
    Compiling once_cell v1.21.4
-   Compiling generic-array v0.14.7
+   Compiling foldhash v0.2.0
    Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling generic-array v0.14.7
    Compiling chrono v0.4.46
    Compiling quote v1.0.47
    Compiling syn v3.0.10
@@ -74,8 +74,8 @@ help: Check that the patched package version and available features are compatib
    Compiling block-buffer v0.10.4
    Compiling crypto-common v0.1.7
    Compiling digest v0.10.7
-   Compiling synstructure v0.14.0
    Compiling md-5 v0.10.6
+   Compiling synstructure v0.14.0
    Compiling craft-cms v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
    Compiling windows-sys v0.101.0
    Compiling sha2 v0.10.9
@@ -94,8 +94,8 @@ help: Check that the patched package version and available features are compatib
    Compiling serde v1.0.230
    Compiling smallvec v1.16.7
    Compiling displaydoc v0.2.7
-   Compiling bytemuck v1.25.2
    Compiling zerovec v0.11.9
+   Compiling bytemuck v1.25.2
    Compiling thiserror-impl v2.0.24
    Compiling potential_utf v0.1.6
    Compiling qoi v0.4.1
@@ -106,8 +106,8 @@ help: Check that the patched package version and available features are compatib
    Compiling zerotrie v0.2.5
    Compiling icu_provider v2.3.1
    Compiling icu_collections v2.3.0
-   Compiling icu_properties v2.3.0
    Compiling icu_normalizer v2.3.0
+   Compiling icu_properties v2.3.0
    Compiling craft-color v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
    Compiling zeroize_derive v1.5.0
    Compiling thiserror v2.0.24
@@ -129,8 +129,8 @@ help: Check that the patched package version and available features are compatib
    Compiling craft-image-codecs v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
    Compiling read-fonts v0.46.0
    Compiling kurbo v0.13.2
-   Compiling wordcraft-fonts v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\fonts)
    Compiling bytes v1.12.2
+   Compiling wordcraft-fonts v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\fonts)
    Compiling wuff v0.2.10
    Compiling skrifa v0.49.0
    Compiling wordcraft-geom v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\geom)
@@ -140,7 +140,7 @@ help: Check that the patched package version and available features are compatib
    Compiling wordcraft-doc v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\doc)
    Compiling craft-metafile v0.1.0 (https://github.com/storytold/craft-libs?rev=c09cc994ba803972cbf7ae7f0c911035a6f43ce4#c09cc994)
    Compiling wordcraft-layout v0.22.0 (D:\a\Matn-v3\Matn-v3\crates\layout)
-    Finished `test` profile [optimized + debuginfo] target(s) in 7m 04s
+    Finished `test` profile [optimized + debuginfo] target(s) in 7m 33s
      Running unittests src\lib.rs (target\debug\build\wordcraft-layout/1b175a6ba74d580f\out\wordcraft_layout-1b175a6ba74d580f.exe)
 
 running 3 tests

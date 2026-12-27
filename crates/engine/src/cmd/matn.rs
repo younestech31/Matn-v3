@@ -589,11 +589,8 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
                     problems.push(format!("{}: unknown kind {:?}", var.tag, var.kind));
                 }
             }
-            let declared: std::collections::BTreeSet<&str> = controls
-                .iter()
-                .map(|r| r.control.tag.as_str())
-                .filter(|t| !tags.contains(*t) && !manifest.structures.contains(*t))
-                .collect();
+            let declared: std::collections::BTreeSet<&str> =
+                controls.iter().map(|r| r.control.tag.as_str()).filter(|t| !tags.contains(*t) && !manifest.structures.contains(*t)).collect();
             for tag in declared {
                 problems.push(format!("{tag}: undeclared control (not in the manifest)"));
             }
