@@ -55,9 +55,12 @@ Hard rules for this repository (these win over the inherited upstream text below
      text exactly, and the f64 field path refuses values that are not a whole
      number of hundredths instead of rounding them into different words.
   13. `matn.verify` hashes only the stored file (`source: "file"`); it never
-     substitutes the in-memory document. `matn.state` is a forgeable custom
-     property — `matn.status` must surface `stateConsistent`/`warning` when it
-     disagrees with the office record.
+     substitutes the in-memory document. The office SQLite database is the
+     sole approval authority (ADR-0004): the DOCX carries only the
+     `matn.contract_id` + `matn.revision` locator, and the Session freeze
+     resolves against the database — a missing/mismatched database fails
+     closed (`matn.status` reports `locked` + `officeError`). No DOCX
+     property (`matn.state` included) freezes or unfreezes anything.
 
 Everything below the marker is the inherited WordCraft agent charter; it still
 applies except where this section or a "Matn-v3 bootstrap" note says otherwise

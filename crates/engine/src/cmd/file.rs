@@ -51,10 +51,16 @@ pub(crate) fn set_author(s: &mut Session, v: &Value) -> CmdResult {
 /// freeze, `matn.newVersion` remains the only way forward. (Audited by
 /// `matn_freeze_audit_pure_file_commands_are_reviewed`.)
 pub(crate) fn refuse_if_approved(s: &Session, id: &str) -> Result<(), CmdError> {
-    if crate::cmd::protect::is_approved(&s.doc) {
-        return Err(CmdError::Disabled(format!("{id}: the document is approved (frozen): use matn.newVersion to start a new revision")));
+    use crate::cmd::protect::MatnFreeze;
+    match s.matn_freeze(None) {
+        MatnFreeze::Approved => Err(CmdError::Disabled(format!(
+            "{id}: the document is approved (frozen) in the office record: use matn.newVersion to start a new revision"
+        ))),
+        MatnFreeze::Unknown(reason) => Err(CmdError::Disabled(format!(
+            "{id}: editing is locked until the office database can be consulted ({reason}): pass `office`, set MATN_OFFICE_PATH, or open the document from its folder"
+        ))),
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Rename the current file in its directory, or name a document before its first save.

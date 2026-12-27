@@ -142,6 +142,7 @@ impl Session {
             made_rev,
             password_rev,
             protect_facts: std::sync::Mutex::new(None),
+            matn_freeze_cache: std::sync::Mutex::new(None),
             format_state: std::sync::Mutex::new(None),
             text_box_anchor_reads: Arc::default(),
             text_box_anchor_epoch: Some(0),

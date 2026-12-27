@@ -162,9 +162,9 @@ impl Session {
     pub fn stamp_save(&mut self) {
         // An approved (frozen) Matn document keeps the exact save stamps it was
         // fingerprinted with at approval: restamping would change the saved
-        // bytes behind the office record (ADR-0002 §3). Every other save stamps
+        // bytes behind the office record (ADR-0004). Every other save stamps
         // as Word does.
-        if crate::cmd::protect::is_approved(&self.doc) {
+        if self.matn_freeze(None).frozen() {
             return;
         }
         self.doc.settings.zoom = crate::cmd::view::saved_zoom(&self.view);

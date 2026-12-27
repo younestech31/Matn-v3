@@ -117,6 +117,68 @@ impl Session {
         result
     }
 
+    /// The office DB's freeze verdict for this document (YOU-210, ADR-0004): the
+    /// locator in the DOCX names an office row and the database decides. A
+    /// param-less call serves the cached verdict for this locator (the session
+    /// pins the database that decided — at approval, or beside the document);
+    /// an explicit `office` param always re-resolves against that database.
+    /// `matn.approve`/`matn.newVersion`/`matn.status` seed the cache after they
+    /// touch the record (see [`Session::seed_matn_verdict`]).
+    pub(crate) fn matn_freeze(&self, office: Option<&str>) -> crate::cmd::protect::MatnFreeze {
+        use crate::cmd::protect::MatnFreeze;
+        let locator = crate::cmd::matn::matn_locator(self);
+        let param_path = office.map(str::trim).filter(|p| !p.is_empty()).map(std::path::PathBuf::from);
+        // Fast path: no param, cached verdict for this locator, never a cached
+        // `Unknown` (always retry a failed consult), and the deciding database
+        // still exists as a file.
+        if param_path.is_none()
+            && let Ok(cache) = self.matn_freeze_cache.lock()
+            && let Some(entry) = &*cache
+            && entry.locator == locator
+            && !matches!(entry.verdict, MatnFreeze::Unknown(_))
+            && entry.db.as_ref().is_none_or(|p| p.is_file())
+        {
+            return entry.verdict.clone();
+        }
+        let (verdict, db_used) = crate::cmd::matn::freeze_verdict(self, office, &locator);
+        // A failed consult never replaces a cached approval for the same
+        // locator: a database hiccup must not unfreeze anything (the caller
+        // that needs the database — newVersion, approve — still fails loudly
+        // on its own when it opens it).
+        if matches!(verdict, MatnFreeze::Unknown(_))
+            && let Ok(cache) = self.matn_freeze_cache.lock()
+            && let Some(entry) = &*cache
+            && entry.locator == locator
+            && entry.verdict == MatnFreeze::Approved
+        {
+            return MatnFreeze::Approved;
+        }
+        if let Ok(mut cache) = self.matn_freeze_cache.lock() {
+            *cache = Some(crate::cmd::protect::MatnCacheEntry { locator, db: db_used, verdict: verdict.clone() });
+        }
+        verdict
+    }
+
+    /// Record a verdict a Matn command just established against the office
+    /// (approval written, revision opened, status read), keyed by the locator
+    /// it belongs to and the database that decided it.
+    pub(crate) fn seed_matn_verdict(
+        &self,
+        locator: Option<crate::cmd::protect::MatnLocator>,
+        db: Option<std::path::PathBuf>,
+        verdict: crate::cmd::protect::MatnFreeze,
+    ) {
+        if let Ok(mut cache) = self.matn_freeze_cache.lock() {
+            *cache = Some(crate::cmd::protect::MatnCacheEntry { locator, db, verdict });
+        }
+    }
+
+    /// The database the cached verdict was resolved against, if any — a new
+    /// revision seeds its own verdict against the same database.
+    pub(crate) fn matn_verdict_db(&self) -> Option<std::path::PathBuf> {
+        self.matn_freeze_cache.lock().ok().and_then(|cache| cache.as_ref().and_then(|entry| entry.db.clone()))
+    }
+
     /// Dispatches `id` through the command registry with transactional rollback on failure,
     /// tracking history, undo checkpoints, and IME outcomes.
     fn run_command(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
@@ -145,19 +207,29 @@ impl Session {
         if let Some(why) = (spec.enabled)(self) {
             return Err(CmdError::Disabled(format!("{id}: {why}")));
         }
-        // Matn approval is a Session-level invariant (ADR-0002 §3): an approved (frozen)
-        // document refuses every mutation except the internally authorized
+        // Matn approval is a Session-level invariant (ADR-0004): a document the
+        // office record freezes refuses every mutation except the internally authorized
         // `matn.newVersion` — including undo/redo, whose specs are pure (so they never
         // reach `check_before`) and must not become a bypass around the freeze. Pure
         // reads, saving (an approved document is never restamped) and the Matn office
         // commands stay available beside the frozen document.
-        if crate::cmd::protect::is_approved(&self.doc)
-            && id != "matn.newVersion"
+        if id != "matn.newVersion"
             && (spec.mutates || matches!(id, "edit.undo" | "edit.redo" | "edit.undoTo"))
         {
-            return Err(CmdError::Disabled(format!(
-                "{id}: the document is approved (frozen): use matn.newVersion to start a new revision (if you did not approve it here, run matn.status: the matn.state property alone can be forged outside matn.approve)"
-            )));
+            let office_param = params.get("office").and_then(Value::as_str);
+            match self.matn_freeze(office_param) {
+                crate::cmd::protect::MatnFreeze::Approved => {
+                    return Err(CmdError::Disabled(format!(
+                        "{id}: the document is approved (frozen) in the office record: use matn.newVersion to start a new revision"
+                    )));
+                }
+                crate::cmd::protect::MatnFreeze::Unknown(reason) => {
+                    return Err(CmdError::Disabled(format!(
+                        "{id}: editing is locked until the office database can be consulted ({reason}): pass `office`, set MATN_OFFICE_PATH, or open the document from its folder (matn.status shows the office error)"
+                    )));
+                }
+                _ => {}
+            }
         }
         // Restrict Editing: refused outright, or allowed as long as it only edits the exceptions.
         let guard = if spec.mutates { crate::cmd::protect::check_before(self, id, params)? } else { false };

@@ -53,9 +53,16 @@ use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 const LOC: &str = "Matn › Office";
 
-const STATE_PROP: &str = "matn.state";
-const REVISION_PROP: &str = "matn.revision";
+/// The DOCX side of the office link (YOU-210, ADR-0004) is only a locator:
+/// `matn.contract_id` + `matn.revision` name one office row. Everything else
+/// — state, signer, attestation number, approved-at date, fingerprint — lives
+/// only in the office database. The three mirror properties below were the
+/// pre-YOU-210 document-side truth; they are never written again, are removed
+/// when a document is (re)approved or opened into a new revision, and are
+/// ignored as untrusted noise if still present in an old file.
 const CONTRACT_ID_PROP: &str = "matn.contract_id";
+const REVISION_PROP: &str = "matn.revision";
+const STATE_PROP: &str = "matn.state";
 const APPROVAL_ID_PROP: &str = "matn.approval_id";
 const SIGNER_PROP: &str = "matn.signer";
 const APPROVED_AT_PROP: &str = "matn.approved_at";
@@ -85,16 +92,121 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-fn state_of(s: &Session) -> String {
-    s.doc.custom_prop(STATE_PROP).unwrap_or("drafted").to_string()
-}
-
 fn revision_of(s: &Session) -> i64 {
     s.doc.custom_prop(REVISION_PROP).and_then(|v| v.parse().ok()).unwrap_or(1).max(1)
 }
 
 fn not_approved(s: &Session) -> Option<&'static str> {
-    if state_of(s) == "approved" { Some("the document is approved (frozen): use matn.newVersion to start a new revision") } else { None }
+    match s.matn_freeze(None) {
+        super::protect::MatnFreeze::Approved => {
+            Some("the document is approved (frozen) in the office record: use matn.newVersion to start a new revision")
+        }
+        super::protect::MatnFreeze::Unknown(_) => {
+            Some("editing is locked until the office database can be consulted (see matn.status)")
+        }
+        _ => None,
+    }
+}
+
+/// The office locator this document carries (YOU-210, ADR-0004): the contract
+/// reference and revision naming one office row. Read from the custom
+/// properties, but trusted only as a *name* — the office database decides
+/// what that row says.
+pub(crate) fn matn_locator(s: &Session) -> Option<super::protect::MatnLocator> {
+    let contract = s.doc.custom_prop(CONTRACT_ID_PROP)?.trim();
+    if contract.is_empty() {
+        return None;
+    }
+    Some(super::protect::MatnLocator { contract: contract.to_string(), revision: revision_of(s) })
+}
+
+/// Resolve the freeze verdict for `locator` against the office database
+/// (YOU-210): an approval row for (contract, revision) freezes; a known
+/// contract without that approval is a registered draft; anything that
+/// prevents consulting the database is `Unknown` — fail closed. The database
+/// path resolves exactly like [`office_path_opt`] (`office` param, then
+/// `MATN_OFFICE_PATH`, then beside the document); the database that decided
+/// is returned for the session cache.
+pub(crate) fn freeze_verdict(
+    s: &Session,
+    office_param: Option<&str>,
+    locator: &Option<super::protect::MatnLocator>,
+) -> (super::protect::MatnFreeze, Option<PathBuf>) {
+    use super::protect::MatnFreeze;
+    let v = match office_param {
+        Some(p) => json!({ "office": p }),
+        None => json!({}),
+    };
+    let Some(locator) = locator else {
+        // Linked-but-incomplete: any surviving link-family property without a
+        // usable locator fails closed — deleting `matn.contract_id` alone must
+        // not anonymize an approved document into editability. (Deleting the
+        // *entire* locator is indistinguishable from a never-linked document;
+        // the office approval record itself persists regardless — ADR-0004.)
+        let linked = [REVISION_PROP, STATE_PROP, APPROVAL_ID_PROP, SIGNER_PROP, APPROVED_AT_PROP]
+            .iter()
+            .any(|p| s.doc.custom_prop(p).is_some_and(|v| !v.trim().is_empty()));
+        if !linked {
+            return (MatnFreeze::NotMatn, None);
+        }
+        return (
+            MatnFreeze::Unknown(
+                "the document carries Matn link properties but no usable matn.contract_id locator: it may be an approved document whose locator was deleted — editing is locked until the locator is restored".into(),
+            ),
+            office_path_opt(s, &v),
+        );
+    };
+    let Some(db_path) = office_path_opt(s, &v) else {
+        return (
+            MatnFreeze::Unknown(
+                "no office database path can be resolved (pass `office`, set MATN_OFFICE_PATH, or open the document from a file)".into(),
+            ),
+            None,
+        );
+    };
+    if let Err(e) = crate::file_access::check_read(&db_path.to_string_lossy()) {
+        return (
+            MatnFreeze::Unknown(format!(
+                "the office database {} is outside the automation roots: {e}",
+                db_path.display()
+            )),
+            Some(db_path),
+        );
+    }
+    match office::Office::open_existing(&db_path) {
+        Err(e) => (MatnFreeze::Unknown(e.to_string()), Some(db_path)),
+        Ok(db) => match db.find_contract(&locator.contract) {
+            Err(e) => (MatnFreeze::Unknown(e.to_string()), Some(db_path)),
+            Ok(None) => (
+                MatnFreeze::Unknown(format!(
+                    "no contract {} in the office database {}",
+                    locator.contract,
+                    db_path.display()
+                )),
+                Some(db_path),
+            ),
+            Ok(Some(contract)) => match db.approval_for(contract.id, locator.revision) {
+                Err(e) => (MatnFreeze::Unknown(e.to_string()), Some(db_path)),
+                Ok(Some(_)) => (MatnFreeze::Approved, Some(db_path)),
+                Ok(None) => (MatnFreeze::Draft, Some(db_path)),
+            },
+        },
+    }
+}
+
+/// The office row behind a locator: the contract and its approval for the
+/// locator's revision, when recorded.
+fn approval_details(
+    db_path: &Path,
+    locator: &super::protect::MatnLocator,
+) -> Result<(office::Contract, Option<office::Approval>), String> {
+    let db = office::Office::open_existing(db_path).map_err(|e| e.to_string())?;
+    let contract = db
+        .find_contract(&locator.contract)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no contract {} in the office database", locator.contract))?;
+    let approval = db.approval_for(contract.id, locator.revision).map_err(|e| e.to_string())?;
+    Ok((contract, approval))
 }
 
 /// The formatting written text takes inside a control: the control's run properties over
@@ -720,12 +832,15 @@ fn approve_finish(
     // Freeze the tafqit fields too: `references.updateFields` skips locked
     // fields, so the words in the fingerprinted bytes cannot drift afterwards.
     set_tafqit_fields_locked(&mut s.doc, true);
-    s.doc.set_custom_prop(STATE_PROP, "approved");
-    s.doc.set_custom_prop(REVISION_PROP, &revision.to_string());
+    // YOU-210 (ADR-0004): the DOCX carries only the locator naming the office
+    // row this approval creates; the approval facts go to the database (the
+    // record below) and stay there. Legacy mirror properties are removed.
     s.doc.set_custom_prop(CONTRACT_ID_PROP, &contract.reference);
-    s.doc.set_custom_prop(APPROVAL_ID_PROP, number);
-    s.doc.set_custom_prop(SIGNER_PROP, signer);
-    s.doc.set_custom_prop(APPROVED_AT_PROP, now);
+    s.doc.set_custom_prop(REVISION_PROP, &revision.to_string());
+    s.doc.remove_custom_prop(STATE_PROP);
+    s.doc.remove_custom_prop(APPROVAL_ID_PROP);
+    s.doc.remove_custom_prop(SIGNER_PROP);
+    s.doc.remove_custom_prop(APPROVED_AT_PROP);
     s.doc.remove_custom_prop(SHA256_PROP);
     s.doc.remove_custom_prop(VARS_PROP);
 
@@ -780,8 +895,17 @@ fn approve_finish(
 /// The document carries the contract id, attestation number, signer, time and
 /// revision — never the final hash.
 fn approve(s: &mut Session, v: &Value) -> CmdResult {
-    if state_of(s) == "approved" {
-        return Err(CmdError::Disabled("matn.approve: already approved".into()));
+    // YOU-210: approval state comes from the office record, never a property.
+    match s.matn_freeze(p::str(v, "office")) {
+        super::protect::MatnFreeze::Approved => {
+            return Err(CmdError::Disabled("matn.approve: already approved (office record)".into()));
+        }
+        super::protect::MatnFreeze::Unknown(reason) => {
+            return Err(CmdError::Disabled(format!(
+                "matn.approve: cannot consult the office record ({reason}); pass `office`, set MATN_OFFICE_PATH, or open the document from its folder"
+            )));
+        }
+        _ => {}
     }
     if super::protect::enforced(&s.doc) {
         return Err(CmdError::Disabled("matn.approve: stop protection before approving".into()));
@@ -828,6 +952,14 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let effective_type = if ctype.is_empty() { manifest_type } else { ctype };
     let (contract, number) =
         db.prepare_approval(ref_key.as_deref(), &effective_type, value_cents, &parties, revision, &now).map_err(CmdError::Failed)?;
+    // Seed the freeze cache for the locator approve_finish is about to stamp,
+    // so the approval's own freeze/save steps see the registered-draft verdict
+    // instead of re-resolving beside a path this session may not have.
+    s.seed_matn_verdict(
+        Some(super::protect::MatnLocator { contract: contract.reference.clone(), revision }),
+        Some(db_path.clone()),
+        super::protect::MatnFreeze::Draft,
+    );
 
     // The recoverable approval protocol (YOU-209): freeze into a pending
     // file beside the final one, hash its on-disk bytes, record the approval
@@ -848,6 +980,9 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     };
     s.path = Some(target.clone());
     s.dirty = false;
+    // Freeze by the office record just written — never by a DOCX property
+    // (YOU-210, ADR-0004).
+    s.seed_matn_verdict(matn_locator(s), Some(db_path.clone()), super::protect::MatnFreeze::Approved);
     Ok(json!({
         "state": "approved",
         "revision": revision,
@@ -867,8 +1002,21 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
 /// and adopted as the session document. The approved original file and its
 /// SQLite approval record are never touched: revision N keeps verifying.
 fn new_version(s: &mut Session, v: &Value) -> CmdResult {
-    if state_of(s) != "approved" {
-        return Err(CmdError::Disabled("matn.newVersion: the document is not approved".into()));
+    // YOU-210: a new revision opens from the office record's approval,
+    // resolved against the database this command names (or MATN_OFFICE_PATH /
+    // beside the file) — never from a DOCX property.
+    match s.matn_freeze(p::str(v, "office")) {
+        super::protect::MatnFreeze::Approved => {}
+        super::protect::MatnFreeze::Unknown(reason) => {
+            return Err(CmdError::Disabled(format!(
+                "matn.newVersion: cannot consult the office record ({reason}); pass `office`, set MATN_OFFICE_PATH, or open the document from its folder"
+            )));
+        }
+        _ => {
+            return Err(CmdError::Disabled(
+                "matn.newVersion: the office record holds no approval for this revision".into(),
+            ));
+        }
     }
     let revision = revision_of(s) + 1;
     let mut next = s.doc.clone();
@@ -878,8 +1026,9 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
     st.protect_hash.clear();
     unlock_controls(&mut next);
     set_tafqit_fields_locked(&mut next, false);
-    next.set_custom_prop(STATE_PROP, "drafted");
+    // The locator follows the revision; the approval facts stay in the office.
     next.set_custom_prop(REVISION_PROP, &revision.to_string());
+    next.remove_custom_prop(STATE_PROP);
     next.remove_custom_prop(APPROVAL_ID_PROP);
     next.remove_custom_prop(SIGNER_PROP);
     next.remove_custom_prop(APPROVED_AT_PROP);
@@ -978,6 +1127,13 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
     }
 
     s.doc = next;
+    // The adopted copy is a registered draft revision in the same office
+    // database (YOU-210): seed the verdict so editing it needs no re-read.
+    if s.doc.custom_prop(CONTRACT_ID_PROP).is_some() {
+        let db = s.matn_verdict_db();
+        let locator = matn_locator(s);
+        s.seed_matn_verdict(locator, db, super::protect::MatnFreeze::Draft);
+    }
     match &target {
         Some(path) => {
             s.path = Some(path.clone());
@@ -1026,86 +1182,63 @@ fn status(s: &mut Session, v: &Value) -> CmdResult {
         };
         variables.insert(r.control.tag.clone(), value);
     }
+    // YOU-210 (ADR-0004): state comes from the office database, resolved
+    // through the locator (contract + revision) the document carries. The
+    // database decides; a DOCX property never does. The verdict is seeded
+    // into the session cache so the next mutation freezes (or fails closed)
+    // on this same read.
+    let locator = matn_locator(s);
+    // Cache-aware: an explicit `office` param re-resolves against that
+    // database; without one, the verdict this session already resolved (at
+    // approval, or beside the document) stands.
+    let verdict = s.matn_freeze(p::str(v, "office"));
+    let db_used = s.matn_verdict_db();
     let mut out = json!({
-        "state": state_of(s),
+        "state": match &verdict {
+            super::protect::MatnFreeze::Approved => "approved",
+            super::protect::MatnFreeze::Draft | super::protect::MatnFreeze::NotMatn => "drafted",
+            super::protect::MatnFreeze::Unknown(_) => "locked",
+        },
         "revision": revision_of(s),
-        "signer": s.doc.custom_prop(SIGNER_PROP),
-        "approvedAt": s.doc.custom_prop(APPROVED_AT_PROP),
-        "contractId": s.doc.custom_prop(CONTRACT_ID_PROP),
-        "approvalId": s.doc.custom_prop(APPROVAL_ID_PROP),
+        "contractId": locator.as_ref().map(|l| l.contract.clone()),
         "variables": variables,
         "unfilled": unfilled,
         "protection": s.doc.settings.protection,
     });
-    // The approval record, when the sidecar exists for this contract. A document
-    // that claims a contract but cannot produce its office record is reported,
-    // never silently passed over: `matn.state` is a plain custom property anyone
-    // with the file can edit, so `stateConsistent` says whether the property and
-    // the office sidecar agree for this revision.
-    let doc_state = state_of(s);
-    if let Some(reference) = s.doc.custom_prop(CONTRACT_ID_PROP).map(str::to_string) {
-        match office_path_opt(s, v) {
-            Some(db_path) => match crate::file_access::check_read(&db_path.to_string_lossy()) {
-                Err(e) => {
-                    out["officeError"] = json!(format!("the office database {} is outside the automation roots: {e}", db_path.display()));
-                }
-                Ok(()) => match office::Office::open_existing(&db_path) {
+    match &verdict {
+        super::protect::MatnFreeze::Unknown(reason) => {
+            out["officeError"] = json!(reason);
+            out["stateConsistent"] = json!(false);
+            out["warning"] = json!(
+                "editing is locked until the office database can be consulted: pass `office`, set MATN_OFFICE_PATH, or open the document from its folder"
+            );
+        }
+        super::protect::MatnFreeze::Approved | super::protect::MatnFreeze::Draft => {
+            // The approval facts (signer, attestation number, fingerprint)
+            // are read from the office row — never from the document.
+            if let (Some(loc), Some(db_path)) = (&locator, &db_used) {
+                match approval_details(db_path, loc) {
                     Err(e) => out["officeError"] = json!(e),
-                    Ok(db) => match db.find_contract(&reference) {
-                        Err(e) => out["officeError"] = json!(e),
-                        Ok(None) => {
-                            out["officeError"] = json!(format!("no contract {reference} in the office database"));
-                            if doc_state == "approved" {
-                                out["stateConsistent"] = json!(false);
-                                out["warning"] = json!(format!(
-                                    "the document property matn.state says 'approved' but the office has no contract {reference}: the property was set outside matn.approve; treat this file as unapproved until matn.verify passes"
-                                ));
-                            }
+                    Ok((contract, approval)) => {
+                        out["officeState"] = json!(contract.state);
+                        if let Some(approval) = approval {
+                            out["approval"] = json!({
+                                "number": approval.number,
+                                "revision": approval.revision,
+                                "sha256": approval.sha256,
+                                "filePath": approval.file_path,
+                                "signer": approval.signer,
+                                "approvedAt": approval.approved_at,
+                            });
+                            out["signer"] = json!(approval.signer);
+                            out["approvedAt"] = json!(approval.approved_at);
+                            out["approvalId"] = json!(approval.number);
                         }
-                        Ok(Some(contract)) => {
-                            out["officeState"] = json!(contract.state);
-                            match db.approval_for(contract.id, revision_of(s)) {
-                                Err(e) => out["officeError"] = json!(e),
-                                Ok(Some(approval)) => {
-                                    out["approval"] = json!({
-                                        "number": approval.number,
-                                        "revision": approval.revision,
-                                        "sha256": approval.sha256,
-                                        "filePath": approval.file_path,
-                                        "signer": approval.signer,
-                                        "approvedAt": approval.approved_at,
-                                    });
-                                    let consistent = doc_state == "approved";
-                                    out["stateConsistent"] = json!(consistent);
-                                    if !consistent {
-                                        out["warning"] = json!(
-                                            "the office has an approval for this revision but the document property matn.state does not say 'approved': the property was changed outside matn.approve; open matn.newVersion or re-approve from a fresh copy"
-                                        );
-                                    }
-                                }
-                                Ok(None) => {
-                                    let consistent = doc_state != "approved";
-                                    out["stateConsistent"] = json!(consistent);
-                                    if !consistent {
-                                        out["warning"] = json!(format!(
-                                            "the document property matn.state says 'approved' but the office has no approval for revision {}: the property was set outside matn.approve; treat this file as unapproved until matn.verify passes",
-                                            revision_of(s)
-                                        ));
-                                    }
-                                }
-                            }
-                        }
-                    },
-                },
-            },
-            None => {
-                if doc_state == "approved" {
-                    out["officeError"] =
-                        json!("no office database configured (pass `office`, set MATN_OFFICE_PATH, or open the document from a file)");
-                    out["stateConsistent"] = json!(false);
+                    }
                 }
             }
         }
+        super::protect::MatnFreeze::NotMatn => {}
     }
     Ok(out)
 }
@@ -1924,11 +2057,93 @@ mod tests {
         assert!(s.run("review.restrict", &json!({"stop": true})).is_err());
         assert!(s.run("matn.fill", &json!({"tag": "name", "value": "Bypass"})).is_err());
 
+        // Without the office database named, the same file fails closed:
+        // locked (never "drafted" by property), with the reason reported.
         let st = run(&mut s, "matn.status", json!({}));
+        assert_eq!(st["state"], "locked", "status without the office: {st}");
+        assert!(st["officeError"].as_str().unwrap().contains("office"), "{st}");
+        // With the correct database named, the approval record decides again.
+        let st = run(&mut s, "matn.status", json!({"office": dir.join("office.sqlite3")}));
         assert_eq!(st["state"], "approved");
         assert_eq!(st["variables"]["name"]["value"].as_str(), Some(TEST_NAME));
         let v = run(&mut s, "matn.verify", json!({"office": dir.join("office.sqlite3"), "path": dir.join("contract.docx")}));
         assert_eq!(v["valid"], json!(true), "verify: {v}");
+    }
+
+    fn reopened(bytes: &[u8], path: &Path) -> Session {
+        let doc = crate::io::open_bytes("contract.docx", bytes).expect("reopen");
+        let mut s = Session::new(doc);
+        s.path = Some(path.to_path_buf());
+        s
+    }
+
+    /// YOU-210: a copied/moved document reopens approved when its office
+    /// database travels beside it (`contract.matn.sqlite3`).
+    #[test]
+    fn matn_moved_document_reopens_approved_beside_its_database() {
+        let dir = tmp_dir("moved-approved");
+        let mut s = filled_form();
+        run(
+            &mut s,
+            "matn.approve",
+            json!({
+                "signer": TEST_SIGNER,
+                "office": dir.join("contract.matn.sqlite3"),
+                "path": dir.join("contract.docx"),
+                "type": "acte",
+                "value": "5888.64",
+                "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
+            }),
+        );
+        let moved = dir.join("moved");
+        std::fs::create_dir(&moved).unwrap();
+        std::fs::copy(dir.join("contract.docx"), moved.join("contract.docx")).unwrap();
+        std::fs::copy(dir.join("contract.matn.sqlite3"), moved.join("contract.matn.sqlite3")).unwrap();
+        let bytes = std::fs::read(moved.join("contract.docx")).unwrap();
+        let mut s2 = reopened(&bytes, &moved.join("contract.docx"));
+        assert!(s2.run("text.insert", &json!({"text": "x"})).is_err(), "moved approved document stays frozen");
+        let st = run(&mut s2, "matn.status", json!({}));
+        assert_eq!(st["state"], "approved", "{st}");
+        assert_eq!(st["approval"]["signer"], TEST_SIGNER);
+    }
+
+    /// YOU-210: a document copied without its database fails closed — locked,
+    /// never editable — until the correct database is named. A different
+    /// database does not unlock it either.
+    #[test]
+    fn matn_document_without_its_database_fails_closed() {
+        let dir = tmp_dir("orphaned");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let orphan = dir.join("orphan");
+        std::fs::create_dir(&orphan).unwrap();
+        std::fs::copy(dir.join("contract.docx"), orphan.join("contract.docx")).unwrap();
+        let bytes = std::fs::read(orphan.join("contract.docx")).unwrap();
+        let mut s2 = reopened(&bytes, &orphan.join("contract.docx"));
+        assert!(s2.run("text.insert", &json!({"text": "x"})).is_err(), "missing database must fail closed");
+        let st = run(&mut s2, "matn.status", json!({}));
+        assert_eq!(st["state"], "locked", "{st}");
+        let other = orphan.join("other.sqlite3");
+        office::Office::open(&other).expect("create other db");
+        let st = run(&mut s2, "matn.status", json!({"office": other}));
+        assert_eq!(st["state"], "locked", "{st}");
+        assert!(st["officeError"].as_str().unwrap().contains("no contract"), "{st}");
+        let st = run(&mut s2, "matn.status", json!({"office": dir.join("office.sqlite3")}));
+        assert_eq!(st["state"], "approved", "{st}");
+    }
+
+    /// YOU-210: deleting `matn.contract_id` (the locator) from an approved
+    /// document does not anonymize it into editability — the surviving link
+    /// properties fail closed.
+    #[test]
+    fn matn_deleted_locator_fails_closed() {
+        let dir = tmp_dir("locator-deleted");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        s.doc.remove_custom_prop(CONTRACT_ID_PROP);
+        assert!(s.run("text.insert", &json!({"text": "x"})).is_err(), "deleted locator must fail closed");
+        let st = run(&mut s, "matn.status", json!({"office": dir.join("office.sqlite3")}));
+        assert_eq!(st["state"], "locked", "{st}");
     }
 
     #[test]
@@ -2292,32 +2507,34 @@ mod tests {
     }
 
     #[test]
-    fn matn_status_flags_a_forged_approved_property() {
+    fn matn_forged_state_property_neither_freezes_nor_unfreezes() {
         let dir = tmp_dir("tamper");
         let office = dir.join("office.sqlite3");
         let mut s = filled_form();
         approve_form(&mut s, &dir);
         let st = run(&mut s, "matn.status", json!({"office": office}));
-        assert_eq!(st["stateConsistent"], true);
-        // Forge the state backwards (the property edited outside matn.approve):
-        // the office approval exists, the property no longer says approved.
+        assert_eq!(st["state"], "approved");
+        assert_eq!(st["approval"]["signer"], TEST_SIGNER);
+        // Forge the legacy property backwards (edited outside matn.approve):
+        // the office approval still decides — state stays approved, edits stay
+        // refused (YOU-210: only the database is consulted).
         s.doc.set_custom_prop(STATE_PROP, "drafted");
         let st = run(&mut s, "matn.status", json!({"office": office}));
-        assert_eq!(st["state"], "drafted");
-        assert_eq!(st["stateConsistent"], false);
-        assert!(st["warning"].as_str().unwrap().contains("matn.state"), "{st}");
-        // A never-approved document naming an unknown contract: the missing
-        // office record is reported (a draft is otherwise consistent).
+        assert_eq!(st["state"], "approved", "the property cannot unfreeze: {st}");
+        assert!(s.run("text.insert", &json!({"text": "x"})).is_err());
+        // A never-approved document naming an unknown contract: fail closed —
+        // locked, the office error reported, edits refused.
         let mut forged = filled_form();
         forged.doc.set_custom_prop(CONTRACT_ID_PROP, "C-404");
         let st = run(&mut forged, "matn.status", json!({"office": office}));
-        assert!(st["stateConsistent"].is_null(), "no agreement to judge for an unapproved draft: {st}");
+        assert_eq!(st["state"], "locked");
+        assert_eq!(st["stateConsistent"], false);
         assert!(st["officeError"].as_str().unwrap().contains("no contract"), "{st}");
-        // The same document with a forged 'approved' flag: inconsistent, loudly.
+        assert!(forged.run("text.insert", &json!({"text": "x"})).is_err(), "unknown office record must fail closed");
+        // A forged legacy 'approved' property changes nothing either way.
         forged.doc.set_custom_prop(STATE_PROP, "approved");
         let st = run(&mut forged, "matn.status", json!({"office": office}));
-        assert_eq!(st["stateConsistent"], false);
-        assert!(st["warning"].as_str().unwrap().contains("matn.state"), "{st}");
+        assert_eq!(st["state"], "locked", "{st}");
     }
 
     #[test]

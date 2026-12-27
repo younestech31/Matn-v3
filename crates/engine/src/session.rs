@@ -175,7 +175,12 @@ pub struct Session {
     /// What Restrict Editing's outright refusals depend on, for greying out commands
     /// ([`Session::why_disabled`]): computed once per document, revision and author instead of
     /// for every button on every frame.
-    protect_facts: std::sync::Mutex<Option<((u64, u64, String), crate::cmd::protect::Facts)>>,
+protect_facts: std::sync::Mutex<Option<((u64, u64, String), crate::cmd::protect::Facts)>>,
+    /// Cached Matn office freeze verdict (YOU-210, ADR-0004), keyed by the
+    /// document's office locator: resolved from the office database on first
+    /// use and seeded by `matn.approve`/`matn.newVersion`/`matn.status`, so
+    /// the freeze never trusts a DOCX property alone.
+    pub(crate) matn_freeze_cache: std::sync::Mutex<Option<crate::cmd::protect::MatnCacheEntry>>,
     /// Cached result of [`crate::cmd::format::cached_state`] and the state key it was made for.
     pub(crate) format_state: std::sync::Mutex<Option<crate::cmd::format::StateCache>>,
     /// The text box anchor last read while a scope from [`Session::reuse_text_box_anchors`] is
