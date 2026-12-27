@@ -6,6 +6,8 @@ use wordcraft_doc::{Block, Document, StoryRef};
 use super::{pos_json, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 
+mod explorer;
+
 /// Longest user name kept, in characters; longer names are cut, not refused.
 /// `format` of the save commands for an `.xml` file: Word 2003 XML Document (WordprocessingML 2003).
 pub const FORMAT_WORD_2003: &str = "wordml2003";
@@ -92,6 +94,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.open", "Open", "File", open)
             .key("Mod+O / Mod+F12 / Mod+Alt+F2")
             .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word or OpenDocument text file)}"#)
+            .pure(),
+        CommandSpec::new("file.listDirectory", "List Directory", "File › Open", explorer::list_directory)
+            .params(r#"{ "root": string (configured workspace root), "path": string (directory inside root), "limit"?: integer (1..=500; default 200) } → { "root": string, "path": string, "entries": [{ "name": string, "path": string, "kind": "directory" | "file", "size": integer, "modified": integer | null }], "limit": integer, "truncated": bool }"#)
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save)
             .key("Mod+S / Shift+F12 / Alt+Shift+F2")
