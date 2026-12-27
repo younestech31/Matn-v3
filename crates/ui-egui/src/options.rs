@@ -303,6 +303,7 @@ impl<'a> OptionsModel<'a> {
                 ("advanced.caretAnimation", Bool(ui.caret_animation)),
                 ("advanced.displayServer", Choice(ui.display_server.code().to_string())),
                 ("advanced.templatesFolder", Text(String::new())),
+                ("advanced.officeWorkspaceRoot", Text(String::new())),
                 ("advanced.scrollSpeed", Choice(ui.scroll_speed.code().to_string())),
                 ("advanced.touchpadScrollSpeed", Choice(ui.touchpad_scroll_speed.code().to_string())),
             ],
@@ -619,6 +620,8 @@ impl PreferencesModel for OptionsModel<'_> {
                 vec![
                     RowSpec::new("advanced.templatesFolder", tl!("User templates:"), RowKind::Custom)
                         .help(tl!("File › New lists the .dotx and .dotm templates here under Personal; Save as Word Template starts here.")),
+                    RowSpec::new("advanced.officeWorkspaceRoot", tl!("Office workspace:"), RowKind::Custom)
+                        .help(tl!("The local root for Matn's Office Explorer in File › Open. This is separate from the folder where WordCraft's Open and Save As dialogs start.")),
                 ],
             ));
         }
@@ -740,6 +743,10 @@ impl PreferencesModel for OptionsModel<'_> {
                 let t = t.trim();
                 self.options(json!({"userTemplatesFolder": if t.is_empty() { "auto" } else { t }}));
             }
+            ("advanced.officeWorkspaceRoot", Text(t)) => {
+                let t = t.trim();
+                self.options(json!({"officeWorkspaceRoot": if t.is_empty() { "auto" } else { t }}));
+            }
             ("advanced.scrollSpeed", Choice(c)) => self.run("ui.scrollSpeed", json!({"value": c})),
             ("advanced.touchpadScrollSpeed", Choice(c)) => self.run("ui.touchpadScrollSpeed", json!({"value": c})),
             _ => {}
@@ -761,6 +768,10 @@ impl PreferencesModel for OptionsModel<'_> {
                 let saved = self.app.session.prefs.user_templates_folder.clone().unwrap_or_default();
                 let default = self.app.services.templates_dir.as_ref().map(|d| d.to_string_lossy().into_owned());
                 self.folder_row(ui, key, tl!("User templates:"), saved, default.unwrap_or_else(|| tl!("Not set").to_string()))
+            }
+            "advanced.officeWorkspaceRoot" => {
+                let saved = self.app.session.prefs.office_workspace_root.clone().unwrap_or_default();
+                self.folder_row(ui, key, tl!("Office workspace:"), saved, tl!("Not set: choose a local office folder").to_string())
             }
             "proofing.customDictionary" => self.custom_dictionary(ui),
             "language.proofingLanguage" => {

@@ -71,6 +71,14 @@ mistaken for a complete office workspace or archive.
   File > Save As on native desktop builds.
 - The UI continues to use WordCraft's host file service, fallback chooser,
   command flow, and document Session.
+- The first Office Workspace setting is persisted as
+  `Prefs.office_workspace_root`, exposed as `officeWorkspaceRoot` through
+  `file.options`, and edited in File > Options > Advanced > File locations.
+  It is deliberately distinct from `defaultFileLocation`, which only chooses
+  where WordCraft's Open and Save As dialogs begin.
+- Configuring the root does not create the central Office database, index files,
+  copy documents, or migrate the existing per-document sidecars. Those remain
+  explicit follow-up work with backup and conflict reporting.
 - A full Office Workspace still requires a configured root, one central
   database, a file/document registry, safe move/rename handling, and
   migration tooling. These are subsequent implementation steps, not claims
