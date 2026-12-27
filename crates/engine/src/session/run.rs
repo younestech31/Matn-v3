@@ -213,9 +213,7 @@ impl Session {
         // reach `check_before`) and must not become a bypass around the freeze. Pure
         // reads, saving (an approved document is never restamped) and the Matn office
         // commands stay available beside the frozen document.
-        if id != "matn.newVersion"
-            && (spec.mutates || matches!(id, "edit.undo" | "edit.redo" | "edit.undoTo"))
-        {
+        if id != "matn.newVersion" && (spec.mutates || matches!(id, "edit.undo" | "edit.redo" | "edit.undoTo")) {
             let office_param = params.get("office").and_then(Value::as_str);
             match self.matn_freeze(office_param) {
                 crate::cmd::protect::MatnFreeze::Approved => {

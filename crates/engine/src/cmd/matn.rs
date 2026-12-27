@@ -101,9 +101,7 @@ fn not_approved(s: &Session) -> Option<&'static str> {
         super::protect::MatnFreeze::Approved => {
             Some("the document is approved (frozen) in the office record: use matn.newVersion to start a new revision")
         }
-        super::protect::MatnFreeze::Unknown(_) => {
-            Some("editing is locked until the office database can be consulted (see matn.status)")
-        }
+        super::protect::MatnFreeze::Unknown(_) => Some("editing is locked until the office database can be consulted (see matn.status)"),
         _ => None,
     }
 }
@@ -165,26 +163,15 @@ pub(crate) fn freeze_verdict(
         );
     };
     if let Err(e) = crate::file_access::check_read(&db_path.to_string_lossy()) {
-        return (
-            MatnFreeze::Unknown(format!(
-                "the office database {} is outside the automation roots: {e}",
-                db_path.display()
-            )),
-            Some(db_path),
-        );
+        return (MatnFreeze::Unknown(format!("the office database {} is outside the automation roots: {e}", db_path.display())), Some(db_path));
     }
     match office::Office::open_existing(&db_path) {
         Err(e) => (MatnFreeze::Unknown(e.to_string()), Some(db_path)),
         Ok(db) => match db.find_contract(&locator.contract) {
             Err(e) => (MatnFreeze::Unknown(e.to_string()), Some(db_path)),
-            Ok(None) => (
-                MatnFreeze::Unknown(format!(
-                    "no contract {} in the office database {}",
-                    locator.contract,
-                    db_path.display()
-                )),
-                Some(db_path),
-            ),
+            Ok(None) => {
+                (MatnFreeze::Unknown(format!("no contract {} in the office database {}", locator.contract, db_path.display())), Some(db_path))
+            }
             Ok(Some(contract)) => match db.approval_for(contract.id, locator.revision) {
                 Err(e) => (MatnFreeze::Unknown(e.to_string()), Some(db_path)),
                 Ok(Some(_)) => (MatnFreeze::Approved, Some(db_path)),
@@ -196,10 +183,7 @@ pub(crate) fn freeze_verdict(
 
 /// The office row behind a locator: the contract and its approval for the
 /// locator's revision, when recorded.
-fn approval_details(
-    db_path: &Path,
-    locator: &super::protect::MatnLocator,
-) -> Result<(office::Contract, Option<office::Approval>), String> {
+fn approval_details(db_path: &Path, locator: &super::protect::MatnLocator) -> Result<(office::Contract, Option<office::Approval>), String> {
     let db = office::Office::open_existing(db_path).map_err(|e| e.to_string())?;
     let contract = db
         .find_contract(&locator.contract)
@@ -1013,9 +997,7 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
             )));
         }
         _ => {
-            return Err(CmdError::Disabled(
-                "matn.newVersion: the office record holds no approval for this revision".into(),
-            ));
+            return Err(CmdError::Disabled("matn.newVersion: the office record holds no approval for this revision".into()));
         }
     }
     let revision = revision_of(s) + 1;
