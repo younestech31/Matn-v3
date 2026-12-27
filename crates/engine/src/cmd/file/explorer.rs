@@ -18,6 +18,7 @@ const DEFAULT_DIRECTORY_ENTRIES: usize = 200;
 
 /// List one folder through WordCraft's existing file-access gateway.
 pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResult {
+    let root = p::req_str(params, "root")?;
     let path = p::req_str(params, "path")?;
     let limit = p::u64(params, "limit").unwrap_or(DEFAULT_DIRECTORY_ENTRIES as u64);
     if !(1..=MAX_DIRECTORY_ENTRIES as u64).contains(&limit) {
@@ -36,8 +37,28 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
 
     #[cfg(not(target_arch = "wasm32"))]
     {
+        // Canonicalize both paths before listing: lexical `..` segments and links
+        // must not let the File explorer leave its explicitly configured workspace.
+        let root = std::fs::canonicalize(Path::new(root)).map_err(|e| {
+            CmdError::Failed(format!("{}: {e}", Path::new(root).display()))
+        })?;
+        if !root.is_dir() {
+            return Err(CmdError::Params("workspace root must be a directory".into()));
+        }
+        let directory = std::fs::canonicalize(Path::new(path)).map_err(|e| {
+            CmdError::Failed(format!("{}: {e}", Path::new(path).display()))
+        })?;
+        if !directory.starts_with(&root) {
+            return Err(CmdError::Params("directory is outside the configured workspace root".into()));
+        }
+
         let (mut entries, truncated) =
-            crate::io::list_dir(Path::new(path), limit as usize).map_err(CmdError::Failed)?;
+            crate::io::list_dir(&directory, limit as usize).map_err(CmdError::Failed)?;
+        // A symlink inside the workspace can point elsewhere. Keep only entries whose
+        // resolved targets still lie below the configured root.
+        entries.retain(|entry| {
+            std::fs::canonicalize(&entry.path).is_ok_and(|resolved| resolved.starts_with(&root))
+        });
         // Keep the familiar Explorer grouping: folders first, then files; within each
         // group sort case-insensitively with the original name as a stable tie-break.
         entries.sort_by(|a, b| {
@@ -58,7 +79,8 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
             })
             .collect();
         Ok(json!({
-            "path": path,
+            "root": root.to_string_lossy(),
+            "path": directory.to_string_lossy(),
             "entries": items,
             "limit": limit,
             "truncated": truncated,
@@ -99,7 +121,7 @@ mod tests {
         let result = session
             .run(
                 "file.listDirectory",
-                &json!({ "path": root, "limit": MAX_DIRECTORY_ENTRIES }),
+                &json!({ "root": root, "path": root, "limit": MAX_DIRECTORY_ENTRIES }),
             )
             .expect("directory listing");
         let entries = result["entries"].as_array().expect("entries array");
@@ -132,7 +154,10 @@ mod tests {
 
         let mut session = Session::new(Document::new());
         let result = session
-            .run("file.listDirectory", &json!({ "path": root, "limit": 3 }))
+            .run(
+                "file.listDirectory",
+                &json!({ "root": root, "path": root, "limit": 3 }),
+            )
             .expect("directory listing");
         let entries = result["entries"].as_array().expect("entries array");
         assert_eq!(entries.len(), 3);
@@ -158,9 +183,28 @@ mod tests {
             .expect("read root");
         let mut session = Session::new(Document::new());
         let result = crate::file_access::confine(Some(&roots), || {
-            session.run("file.listDirectory", &json!({ "path": denied }))
+            session.run(
+                "file.listDirectory",
+                &json!({ "root": root, "path": denied }),
+            )
         });
         assert!(result.is_err(), "listing outside the automation root must be refused");
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn session_directory_listing_rejects_paths_outside_workspace_root() {
+        let root = fixture("workspace-boundary");
+        let workspace = root.join("workspace");
+        let sibling = root.join("sibling");
+        std::fs::create_dir(&workspace).expect("workspace");
+        std::fs::create_dir(&sibling).expect("sibling");
+        let mut session = Session::new(Document::new());
+        let result = session.run(
+            "file.listDirectory",
+            &json!({ "root": workspace, "path": sibling }),
+        );
+        assert!(result.is_err(), "a sibling directory is outside the workspace");
         std::fs::remove_dir_all(root).expect("cleanup");
     }
 
@@ -171,7 +215,7 @@ mod tests {
         for limit in [0, (MAX_DIRECTORY_ENTRIES as u64) + 1] {
             let result = session.run(
                 "file.listDirectory",
-                &json!({ "path": root, "limit": limit }),
+                &json!({ "root": root, "path": root, "limit": limit }),
             );
             assert!(result.is_err(), "limit {limit} must be refused");
         }
