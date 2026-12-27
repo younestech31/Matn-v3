@@ -496,6 +496,10 @@ struct ManifestVar {
 struct Manifest {
     key: String,
     vars: Vec<ManifestVar>,
+    /// Tags of declared structural controls (block-level containers such as
+    /// the clauses block): present in official templates, allowed by the gate
+    /// alongside the variables.
+    structures: HashSet<String>,
 }
 
 fn parse_manifest(value: &Value) -> Result<Manifest, CmdError> {
@@ -519,7 +523,12 @@ fn parse_manifest(value: &Value) -> Result<Manifest, CmdError> {
             Ok(ManifestVar { tag, kind, genitive, mandatory })
         })
         .collect::<Result<Vec<_>, CmdError>>()?;
-    Ok(Manifest { key: value.get("key").and_then(Value::as_str).unwrap_or("").to_string(), vars })
+    let structures: HashSet<String> = value
+        .get("structures")
+        .and_then(Value::as_array)
+        .map(|arr| arr.iter().filter_map(|st| st.get("tag").and_then(Value::as_str).map(str::to_string)).collect())
+        .unwrap_or_default();
+    Ok(Manifest { key: value.get("key").and_then(Value::as_str).unwrap_or("").to_string(), vars, structures })
 }
 
 /// The manifest from `manifestPath` (read from disk) or inline `manifest`;
@@ -580,7 +589,11 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
                     problems.push(format!("{}: unknown kind {:?}", var.tag, var.kind));
                 }
             }
-            let declared: std::collections::BTreeSet<&str> = controls.iter().map(|r| r.control.tag.as_str()).filter(|t| !tags.contains(*t)).collect();
+            let declared: std::collections::BTreeSet<&str> = controls
+                .iter()
+                .map(|r| r.control.tag.as_str())
+                .filter(|t| !tags.contains(*t) && !manifest.structures.contains(*t))
+                .collect();
             for tag in declared {
                 problems.push(format!("{tag}: undeclared control (not in the manifest)"));
             }
@@ -1410,7 +1423,7 @@ mod tests {
         assert_eq!(run(&mut s1, "matn.verify", json!({"office": office, "path": docx}))["valid"], true);
         let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "INDEXED"}));
         assert_eq!(t["state"], "INDEXED");
-        let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "EXPORTED", "path": docx}));
+        let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "EXPORTED", "path": r2_path}));
         assert_eq!(t["state"], "EXPORTED");
         assert!(s1.run("matn.transition", &json!({"office": office, "contractId": ap["contractId"], "to": "REGISTERED"})).is_err());
         let t = run(
@@ -1634,8 +1647,14 @@ mod tests {
         run(&mut s, "text.insert", json!({"text": " extra: "}));
         run(&mut s, "developer.plainText", json!({"tag": "extra"}));
         run(&mut s, "matn.fill", json!({"tag": "extra", "value": "undeclared"}));
+        // A declared structural control is allowed beside the variables.
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.insert", json!({"text": " clauses: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "clauses"}));
+        run(&mut s, "matn.fill", json!({"tag": "clauses", "value": "declared structure"}));
         let manifest = json!({
             "key": "t",
+            "structures": [{"tag": "clauses", "becomes": "richTextBlock"}],
             "variables": [
                 {"tag": "amount", "kind": "amount", "mandatory": true},
                 {"tag": "name", "kind": "text", "mandatory": true},
