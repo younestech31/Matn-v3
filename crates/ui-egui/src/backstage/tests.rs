@@ -659,7 +659,7 @@ fn info_fields_keep_typed_properties_through_a_web_save() {
 /// WordCraft… asks the file service for its own chooser (`fallback`), and the path it answers is
 /// where the document is saved.
 #[test]
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn save_as_saves_in_wordcraft_when_the_system_dialog_never_shows() {
     // A native save writes the picked path itself (the file service only answers where), so the
     // path is one in a folder of our own.
@@ -687,7 +687,7 @@ fn save_as_saves_in_wordcraft_when_the_system_dialog_never_shows() {
 
 /// Browse always opens a separate document, even if an Insert Object picker is waiting.
 #[test]
-#[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn open_page_browse_opens_a_document_instead_of_inserting_it() {
     use wordcraft_doc::{Document, StoryRef};
 
@@ -746,7 +746,7 @@ fn open_page_browse_opens_a_document_instead_of_inserting_it() {
 
 /// The named recovery action still continues the original insertion in the same document.
 #[test]
-#[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn open_page_can_continue_the_pending_object_picker() {
     let file = std::env::temp_dir().join(format!("wordcraft-recover-object-{}.txt", std::process::id()));
     std::fs::write(&file, "Recovered insertion").unwrap();

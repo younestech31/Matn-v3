@@ -136,18 +136,18 @@ pub(super) fn open(ui: &mut Ui, app: &mut WordApp) {
     if clicked(&Button::new(label("Browse…")).id_salt("open-browse").show(ui)) {
         let _ = app.run("ui.openFileDialog", json!({}));
     }
-    // Linux and the BSDs (#576): the system dialog needs a file chooser portal or zenity; when it
-    // doesn't show up, WordCraft's own browser is always one click away.
-    #[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
+    // Keep WordCraft's own in-app browser available on every desktop platform, alongside
+    // the native system picker, so the File tab has one consistent browsing route.
+    #[cfg(not(target_arch = "wasm32"))]
     if clicked(
         &Button::new(label("Browse in WordCraft…"))
             .id_salt("open-browse-own")
-            .tooltip(tl!("Open a file with WordCraft's own browser when the system file dialog doesn't appear.").to_owned())
+            .tooltip(tl!("Browse local folders with WordCraft's built-in file browser.").to_owned())
             .show(ui),
     ) {
         let _ = app.run("ui.fileBrowser", json!({"purpose": "open"}));
     }
-    #[cfg(all(unix, not(target_os = "macos"), not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
     if app.object_pick_pending() && clicked(&Button::new(label("Continue Insert Object…")).id_salt("open-recover-object").show(ui)) {
         let _ = app.run("ui.fileBrowser", json!({"purpose": "object"}));
     }
