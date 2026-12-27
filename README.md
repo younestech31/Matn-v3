@@ -34,6 +34,7 @@ Matn-v3 forks WordCraft as the editor substrate; Matn features will bind to Word
 - خريطة آليات Word للمرحلة التالية: [docs/reverse-engineering/word-mechanisms-map.md](docs/reverse-engineering/word-mechanisms-map.md)
 - تقرير المرحلة الثانية (ما نُفّذ/ما لم يُختبر/ما بقي): [docs/reverse-engineering/phase-2-report.md](docs/reverse-engineering/phase-2-report.md)
 - قرارات التفقيط الحقلية والبصمة الخارجية وحارس الاعتماد: [docs/adr/0002-tafqit-fields-external-fingerprint.md](docs/adr/0002-tafqit-fields-external-fingerprint.md)
+- قرار إبقاء مستكشف ملفات المكتب داخل WordCraft File (Backstage): [docs/adr/0003-wordcraft-backstage-office-explorer.md](docs/adr/0003-wordcraft-backstage-office-explorer.md)
 - سياسة المزامنة مع upstream: [docs/upstream-sync.md](docs/upstream-sync.md)
 
 ## الأصل
