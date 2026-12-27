@@ -1036,19 +1036,15 @@ fn check_transition_gate(conn: &Connection, contract: &Contract, to: &str, draft
     let latest = latest_approval_conn(conn, contract.id)?;
     let refuse = |reason: String| -> Result<(), String> { Err(format!("transition {} → {to} refused: {reason}", contract.state)) };
     match to {
-        "DRAFTED" => {
-            // DEPOSIT → DRAFTED needs a draft; APPROVED/INDEXED → DRAFTED is
-            // the new-revision side hop and needs none.
-            if contract.state == "DEPOSIT" && !draft_exists {
-                return refuse("لا توجد مسوّدة محفوظة".into());
-            }
+        // DEPOSIT → DRAFTED needs a draft; APPROVED/INDEXED → DRAFTED is
+        // the new-revision side hop and needs none.
+        "DRAFTED" if contract.state == "DEPOSIT" && !draft_exists => {
+            return refuse("لا توجد مسوّدة محفوظة".into());
         }
-        "APPROVED" => {
-            // Only matn.approve (the document gate + freeze) may approve:
-            // the office row follows an existing approval record.
-            if latest.is_none() {
-                return refuse("العقد غير معتمد بعد — اعتمد الوثيقة أولًا (matn.approve)".into());
-            }
+        // Only matn.approve (the document gate + freeze) may approve:
+        // the office row follows an existing approval record.
+        "APPROVED" if latest.is_none() => {
+            return refuse("العقد غير معتمد بعد — اعتمد الوثيقة أولًا (matn.approve)".into());
         }
         "INDEXED" => {
             let mut reasons: Vec<String> = Vec::new();

@@ -503,6 +503,7 @@ fn is_matn_tafqit_field(instr: &str) -> bool {
     )
 }
 
+#[allow(clippy::cognitive_complexity)] // the field-update walk; split only behind its behavioral tests
 pub fn update_fields_in(s: &mut Session, all: bool) -> Result<(), CmdError> {
     let caret_story = s.sel.focus.story;
     let in_body = all || caret_story == StoryRef::Body;

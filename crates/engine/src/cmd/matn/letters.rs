@@ -240,10 +240,10 @@ pub fn parse_date(raw: &str) -> Result<Ymd, String> {
     let text: String = if chars.len() > 10 && (chars[10] == 'T' || chars[10] == ' ') { chars[..10].iter().collect() } else { compact };
     if text.contains('-') {
         let parts: Vec<&str> = text.split('-').collect();
-        if parts.len() == 3 {
-            if let Some(d) = parse_three(&parts, (0, 1, 2)) {
-                return Ok(d);
-            }
+        if parts.len() == 3
+            && let Some(d) = parse_three(&parts, (0, 1, 2))
+        {
+            return Ok(d);
         }
         return Err(BAD_DATE.to_string());
     }

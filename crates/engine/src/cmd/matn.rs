@@ -347,7 +347,7 @@ fn set_amount(s: &mut Session, v: &Value) -> CmdResult {
             return Err(CmdError::Params(format!("unknown `kind` {other:?}: amount, area, count, date or year")));
         }
     };
-    let (switch, _) = switch_for(kind, genitive).expect("kind checked above");
+    let (switch, _) = switch_for(kind, genitive).ok_or_else(|| bad(format!("unknown `kind` {kind:?}")))?;
     let instr = format!("={source} \\* {switch}");
     let mut ranges = tagged_controls(s, &tag)?;
     ranges.sort_by(|a, b| b.start.cmp(&a.start));
