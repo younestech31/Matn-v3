@@ -2343,13 +2343,73 @@ mod tests {
     }
 
     #[test]
-    fn matn_approved_document_cannot_be_renamed() {
+    fn matn_approved_document_refuses_pure_file_mutations() {
         let dir = tmp_dir("rename");
         let mut s = filled_form();
         approve_form(&mut s, &dir);
-        let err = s.run("file.rename", &json!({"name": "moved"})).unwrap_err();
-        assert!(err.to_string().contains("approved (frozen)"), "{err}");
+        // Pure commands that would move, re-encrypt, or re-author the frozen
+        // file are refused beside the freeze (they change what a save writes,
+        // and the mutates-based freeze cannot see them).
+        for (id, params) in [
+            ("file.rename", json!({"name": "moved"})),
+            ("file.encrypt", json!({"password": "secret123"})),
+            ("file.setAuthor", json!({"name": "Mallory"})),
+        ] {
+            let err = s.run(id, &params).unwrap_err();
+            assert!(err.to_string().contains("approved (frozen)"), "{id}: {err}");
+        }
         assert!(dir.join("contract.docx").exists(), "the approved file must not move");
+    }
+
+    #[test]
+    fn matn_freeze_audit_pure_file_commands_are_reviewed() {
+        // The approval freeze refuses mutating commands, so every **pure**
+        // `file.*` command is beside the frozen document by design (pure here
+        // means "no undo step", not "read-only"). This reviewed set is the
+        // audit: a new pure file.* command fails until it is reviewed against
+        // the freeze — handler guard (file.rename/encrypt/setAuthor), or a
+        // deliberate place on this list with its reasoning. file.save writes
+        // the frozen bytes unchanged (an approved document is never
+        // restamped); the rest only read, export, print, switch documents,
+        // recover, or write somewhere other than the approved file. (The
+        // fingerprint would catch silent rewrites regardless.)
+        const REVIEWED: &[&str] = &[
+            "file.accessibility",
+            "file.autosave",
+            "file.close",
+            "file.closeDocument",
+            "file.compatibility",
+            "file.encrypt",
+            "file.exportPdf",
+            "file.exportPng",
+            "file.info",
+            "file.listDirectory",
+            "file.listTemplates",
+            "file.new",
+            "file.newFromTemplate",
+            "file.open",
+            "file.options",
+            "file.print",
+            "file.printMarkup",
+            "file.printPdf",
+            "file.privacy",
+            "file.rename",
+            "file.save",
+            "file.saveAs",
+            "file.saveTemplate",
+            "file.setAuthor",
+            "file.share",
+            "file.strictReport",
+        ];
+        let reg = crate::cmd::registry();
+        let mut pure: Vec<&str> = reg
+            .all()
+            .iter()
+            .filter(|spec| spec.id.starts_with("file.") && !spec.mutates)
+            .map(|spec| spec.id)
+            .collect();
+        pure.sort_unstable();
+        assert_eq!(pure.as_slice(), REVIEWED, "pure file.* commands changed: review each against the Matn approval freeze");
     }
 
     #[test]

@@ -32,6 +32,7 @@ pub fn normalize_author(name: &str) -> Result<String, CmdError> {
 /// normalised by [`normalize_author`].
 /// A protected document refuses it: the name is the identity its exceptions are checked against.
 pub(crate) fn set_author(s: &mut Session, v: &Value) -> CmdResult {
+    refuse_if_approved(s, "file.setAuthor")?;
     super::protect::check_user_name(s)?;
     s.author = normalize_author(p::req_str(v, "name")?)?;
     let mut r = sel_result(s)?;
@@ -41,17 +42,24 @@ pub(crate) fn set_author(s: &mut Session, v: &Value) -> CmdResult {
     Ok(r)
 }
 
+/// Refuse a pure command that would move, re-encrypt, or re-author the frozen
+/// document's file. `file.*` commands are pure (they create no undo step), so
+/// the Session freeze — which refuses mutating commands — does not reach them,
+/// but each of these changes what the next save writes or where the approved
+/// bytes live. Beside the freeze, `matn.newVersion` remains the only way
+/// forward. (Audited by `matn_freeze_audit_pure_file_commands_are_reviewed`.)
+fn refuse_if_approved(s: &Session, id: &str) -> Result<(), CmdError> {
+    if crate::cmd::protect::is_approved(&s.doc) {
+        return Err(CmdError::Disabled(format!(
+            "{id}: the document is approved (frozen): use matn.newVersion to start a new revision"
+        )));
+    }
+    Ok(())
+}
+
 /// Rename the current file in its directory, or name a document before its first save.
 fn rename(s: &mut Session, v: &Value) -> CmdResult {
-    // A Matn-approved (frozen) document's file must not move: the office record
-    // fingerprints it at its recorded path. `file.rename` is a pure command (it
-    // edits no content), so the Session freeze — which refuses mutations — does
-    // not reach it; refuse here, beside `matn.newVersion`, instead.
-    if crate::cmd::protect::is_approved(&s.doc) {
-        return Err(CmdError::Disabled(
-            "file.rename: the document is approved (frozen): use matn.newVersion to start a new revision".into(),
-        ));
-    }
+    refuse_if_approved(s, "file.rename")?;
     let name = p::req_str(v, "name")?.trim();
     if name.is_empty()
         || name.chars().count() > 200
@@ -397,6 +405,7 @@ fn close_document(s: &mut Session, v: &Value) -> CmdResult {
 /// File › Info › Protect Document › Encrypt with Password: the password Word packages and
 /// OpenDocument text files (.odt, .ott) are saved with from now on, or none.
 fn encrypt(s: &mut Session, v: &Value) -> CmdResult {
+    refuse_if_approved(s, "file.encrypt")?;
     let password = match v.get("password") {
         Some(Value::Null) => None,
         Some(Value::String(pw)) if pw.is_empty() => None,

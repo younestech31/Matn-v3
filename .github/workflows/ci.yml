@@ -103,3 +103,7 @@ jobs:
         run: cargo install cargo-audit --locked
       - name: Audit the locked tree
         run: cargo audit
+      - name: Install cargo-deny
+        run: cargo install cargo-deny --locked
+      - name: Check licenses, bans and sources (cargo-deny)
+        run: cargo deny check
