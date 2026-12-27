@@ -27,6 +27,9 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"
+      # CI does not need full debuginfo: line tables keep panic locations while
+      # cutting compile/link time and cache size.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -39,9 +42,22 @@ jobs:
         uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
         with:
           toolchain: stable
+      # Cargo cache: dependencies only (workspace crates are rebuilt each run).
+      # Saved from main only — a PR run's cache would only ever serve that same
+      # PR's reruns — and saved on failure too, so a red run still leaves a warm
+      # cache for the fix. The action derives its key from the rustc version and
+      # the Cargo files; no manual key tuning. One job = one cache entry family,
+      # well inside the repository cache quota.
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
       - name: Format check
         run: cargo fmt --all -- --check
       - name: Check the desktop app and the CLI
         run: cargo check -p wordcraft -p wordcraft-cli --locked
-      - name: Matn unit tests (tafqit goldens + lifecycle slice)
+      - name: Compile Matn unit tests (tafqit goldens + lifecycle slice)
+        run: cargo test --locked -p wordcraft-engine --lib matn --no-run
+      - name: Run Matn unit tests (tafqit goldens + lifecycle slice)
         run: cargo test --locked -p wordcraft-engine --lib matn
