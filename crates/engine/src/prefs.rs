@@ -171,6 +171,7 @@ mod tests {
         let saved: Prefs = serde_json::from_str(r#"{"readPageColor":"sepia"}"#).unwrap();
         assert_eq!(saved.read_page_color, ReadPageColor::Sepia);
         assert_eq!(serde_json::to_value(saved).unwrap()["readPageColor"], "sepia");
+    }
 
     #[test]
     fn office_workspace_root_round_trips_and_defaults_for_old_preferences() {
@@ -182,6 +183,5 @@ mod tests {
         let legacy = serde_json::json!({"userTemplatesFolder": "C:/Templates"}).to_string();
         let old: Prefs = serde_json::from_str(&legacy).unwrap();
         assert_eq!(old.office_workspace_root, None);
-    }
     }
 }
