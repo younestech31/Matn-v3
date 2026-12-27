@@ -743,6 +743,10 @@ impl PreferencesModel for OptionsModel<'_> {
                 let t = t.trim();
                 self.options(json!({"userTemplatesFolder": if t.is_empty() { "auto" } else { t }}));
             }
+            ("advanced.officeWorkspaceRoot", Text(t)) => {
+                let t = t.trim();
+                self.options(json!({"officeWorkspaceRoot": if t.is_empty() { "auto" } else { t }}));
+            }
             ("advanced.scrollSpeed", Choice(c)) => self.run("ui.scrollSpeed", json!({"value": c})),
             ("advanced.touchpadScrollSpeed", Choice(c)) => self.run("ui.touchpadScrollSpeed", json!({"value": c})),
             _ => {}
