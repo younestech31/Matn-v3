@@ -1,0 +1,122 @@
+//! Read-only directory listing for the File (Backstage) explorer.
+//!
+//! The UI asks the live WordCraft Session for entries; it never walks the filesystem
+//! itself. Listing goes through the same engine I/O and file-access gateway as other
+//! file commands, and is bounded so a large folder cannot monopolize a UI frame.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use crate::{CmdError, CmdResult, Session, p};
+
+/// Largest directory listing a single command may return.
+const MAX_DIRECTORY_ENTRIES: usize = 500;
+/// The ordinary page size for File › Open.
+const DEFAULT_DIRECTORY_ENTRIES: usize = 200;
+
+/// List one folder through WordCraft's existing file-access gateway.
+pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResult {
+    let path = p::req_str(params, "path")?;
+    let limit = p::u64(params, "limit").unwrap_or(DEFAULT_DIRECTORY_ENTRIES as u64);
+    if !(1..=MAX_DIRECTORY_ENTRIES as u64).contains(&limit) {
+        return Err(CmdError::Params(format!("limit must be between 1 and {MAX_DIRECTORY_ENTRIES}")));
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (path, limit);
+        return Err(CmdError::Failed("local directory listing is available on the Windows desktop only".into()));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let (mut entries, truncated) = crate::io::list_dir(Path::new(path), limit as usize).map_err(CmdError::Failed)?;
+        // Keep the familiar Explorer grouping: folders first, then files; within each
+        // group sort case-insensitively with the original name as a deterministic tie-break.
+        entries.sort_by(|a, b| {
+            b.dir.cmp(&a.dir)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        let items: Vec<Value> = entries
+            .into_iter()
+            .map(|entry| {
+                json!({
+                    "name": entry.name,
+                    "path": entry.path.to_string_lossy(),
+                    "kind": if entry.dir { "directory" } else { "file" },
+                    "size": entry.len,
+                    "modified": entry.modified,
+                })
+            })
+            .collect();
+        Ok(json!({
+            "path": path,
+            "entries": items,
+            "limit": limit,
+            "truncated": truncated,
+        }))
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use wordcraft_doc::Document;
+
+    fn fixture(name: &str) -> std::path::PathBuf {
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock after epoch").as_nanos();
+        let root = std::env::temp_dir().join(format!("matn-directory-list-{name}-{}-{stamp}", std::process::id()));
+        std::fs::create_dir_all(&root).expect("fixture directory");
+        root
+    }
+
+    #[test]
+    fn session_directory_listing_is_read_only_bounded_and_groups_folders_first() {
+        let root = fixture("bounded");
+        std::fs::create_dir(root.join("z-folder")).expect("folder");
+        std::fs::create_dir(root.join("A-folder")).expect("folder");
+        std::fs::write(root.join("zeta.docx"), b"synthetic").expect("file");
+        std::fs::write(root.join("Alpha.docx"), b"synthetic").expect("file");
+        let before = std::fs::read_dir(&root).expect("read dir").count();
+
+        let mut session = Session::new(Document::new());
+        let result = session.run("file.listDirectory", &json!({ "path": root, "limit": 3 })).expect("directory listing");
+        let entries = result["entries"].as_array().expect("entries array");
+        assert_eq!(entries.len(), 3);
+        assert_eq!(result["limit"], json!(3));
+        assert_eq!(result["truncated"], json!(true));
+        assert_eq!(entries[0]["kind"], json!("directory"));
+        assert!(entries.iter().all(|entry| entry["path"].is_string()));
+        assert_eq!(std::fs::read_dir(&root).expect("still readable").count(), before, "listing does not mutate the folder");
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn session_directory_listing_obeys_automation_read_root() {
+        let root = fixture("access");
+        let allowed = root.join("allowed");
+        let denied = root.join("denied");
+        std::fs::create_dir(&allowed).expect("allowed folder");
+        std::fs::create_dir(&denied).expect("denied folder");
+        let roots = crate::file_access::AutomationRoots::new(Some(&allowed), None).expect("roots configured").expect("read root");
+        let mut session = Session::new(Document::new());
+        let result = crate::file_access::confine(Some(&roots), || session.run("file.listDirectory", &json!({ "path": denied })));
+        assert!(result.is_err(), "listing outside the automation root must be refused");
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn session_directory_listing_rejects_invalid_limits() {
+        let root = fixture("limit");
+        let mut session = Session::new(Document::new());
+        for limit in [0, (MAX_DIRECTORY_ENTRIES as u64) + 1] {
+            let result = session.run("file.listDirectory", &json!({ "path": root, "limit": limit }));
+            assert!(result.is_err(), "limit {limit} must be refused");
+        }
+        std::fs::remove_dir_all(root).expect("cleanup");
+    }
+}
