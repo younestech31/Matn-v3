@@ -1821,11 +1821,7 @@ mod tests {
         let st = run(&mut s, "matn.status", json!({}));
         assert_eq!(st["state"], "approved");
         assert_eq!(st["variables"]["name"]["value"].as_str(), Some(TEST_NAME));
-        let v = run(
-            &mut s,
-            "matn.verify",
-            json!({"office": dir.join("office.sqlite3"), "path": dir.join("contract.docx")}),
-        );
+        let v = run(&mut s, "matn.verify", json!({"office": dir.join("office.sqlite3"), "path": dir.join("contract.docx")}));
         assert_eq!(v["valid"], json!(true), "verify: {v}");
     }
 
