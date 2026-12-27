@@ -1731,12 +1731,8 @@ mod tests {
         s.doc.delete_range(&a, &second.end).expect("clear second occurrence");
 
         let manifest = json!({"key": "t", "variables": [{"tag": "x", "kind": "text", "mandatory": true}]});
-        let err = s
-            .run(
-                "matn.approve",
-                &json!({"office": dir.join("office.sqlite3"), "path": dir.join("c.docx"), "manifest": manifest}),
-            )
-            .unwrap_err();
+        let err =
+            s.run("matn.approve", &json!({"office": dir.join("office.sqlite3"), "path": dir.join("c.docx"), "manifest": manifest})).unwrap_err();
         assert!(err.to_string().contains("unfilled variables: x"), "err: {err}");
         assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
     }
