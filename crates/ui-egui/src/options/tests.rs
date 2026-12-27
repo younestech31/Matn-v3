@@ -913,6 +913,7 @@ fn folder_settings_have_apply_and_clear() {
     let path = dir.to_string_lossy().into_owned();
     for (pane, label, saved) in [
         ("advanced", "User templates:", (|a: &WordApp| a.session.prefs.user_templates_folder.clone()) as fn(&WordApp) -> Option<String>),
+        ("advanced", "Office workspace:", |a: &WordApp| a.session.prefs.office_workspace_root.clone()),
         ("language", "Dictionaries folder:", |a: &WordApp| a.session.prefs.dictionaries_folder.clone()),
     ] {
         let mut a = app();
