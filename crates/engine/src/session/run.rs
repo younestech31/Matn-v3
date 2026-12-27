@@ -155,7 +155,9 @@ impl Session {
             && id != "matn.newVersion"
             && (spec.mutates || matches!(id, "edit.undo" | "edit.redo" | "edit.undoTo"))
         {
-            return Err(CmdError::Disabled(format!("{id}: the document is approved (frozen): use matn.newVersion to start a new revision (if you did not approve it here, run matn.status: the matn.state property alone can be forged outside matn.approve)")));
+            return Err(CmdError::Disabled(format!(
+                "{id}: the document is approved (frozen): use matn.newVersion to start a new revision (if you did not approve it here, run matn.status: the matn.state property alone can be forged outside matn.approve)"
+            )));
         }
         // Restrict Editing: refused outright, or allowed as long as it only edits the exceptions.
         let guard = if spec.mutates { crate::cmd::protect::check_before(self, id, params)? } else { false };

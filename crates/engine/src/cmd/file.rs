@@ -50,9 +50,7 @@ pub(crate) fn set_author(s: &mut Session, v: &Value) -> CmdResult {
 /// forward. (Audited by `matn_freeze_audit_pure_file_commands_are_reviewed`.)
 fn refuse_if_approved(s: &Session, id: &str) -> Result<(), CmdError> {
     if crate::cmd::protect::is_approved(&s.doc) {
-        return Err(CmdError::Disabled(format!(
-            "{id}: the document is approved (frozen): use matn.newVersion to start a new revision"
-        )));
+        return Err(CmdError::Disabled(format!("{id}: the document is approved (frozen): use matn.newVersion to start a new revision")));
     }
     Ok(())
 }

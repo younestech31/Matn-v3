@@ -69,8 +69,7 @@ const CANT_EDIT: &str = "The contents of this content control can't be edited.";
 
 pub fn specs() -> Vec<CommandSpec> {
     const FILL: &str = r#"{"tag": string, "value": string}"#;
-    const SET_AMOUNT: &str =
-        r#"{"tag": string, "value": string | number, "kind"?: "amount" | "area" | "count" | "date" | "year", "case"?: "nom" | "gen", "currency"?: string (phase 2 fixed: only the default Algerian dinar is accepted), "withNumbers"?: bool (false is refused: tafqit fields always show the words with the digits)}"#;
+    const SET_AMOUNT: &str = r#"{"tag": string, "value": string | number, "kind"?: "amount" | "area" | "count" | "date" | "year", "case"?: "nom" | "gen", "currency"?: string (phase 2 fixed: only the default Algerian dinar is accepted), "withNumbers"?: bool (false is refused: tafqit fields always show the words with the digits)}"#;
     const APPROVE: &str = r#"{"signer"?: string, "office"?: string (SQLite path), "path"?: string (approved file to write), "contractId"?: string, "type"?: string, "value"?: string | number (authorized value), "parties"?: [{"name": string, "role"?: string}], "manifestPath"?: string, "manifest"?: object}"#;
     const NEW_VERSION: &str = r#"{"path"?: string (new working copy), "office"?: string}"#;
     vec![
@@ -444,10 +443,7 @@ fn parse_parties(v: &Value) -> Result<Vec<(String, String)>, CmdError> {
             Value::String(name) if !name.trim().is_empty() => parties.push((name.clone(), String::new())),
             Value::String(_) => return Err(bad(format!("party {i} has an empty name"))),
             Value::Object(_) => {
-                let name = p::str(p, "name")
-                    .map(str::trim)
-                    .filter(|n| !n.is_empty())
-                    .ok_or_else(|| bad(format!("party {i} has no `name`")))?;
+                let name = p::str(p, "name").map(str::trim).filter(|n| !n.is_empty()).ok_or_else(|| bad(format!("party {i} has no `name`")))?;
                 parties.push((name.to_string(), p::str(p, "role").unwrap_or("").to_string()));
             }
             other => return Err(bad(format!("party {i} is a {}, expected a name or an object", other_type(other)))),
@@ -2402,12 +2398,7 @@ mod tests {
             "file.strictReport",
         ];
         let reg = crate::cmd::registry();
-        let mut pure: Vec<&str> = reg
-            .all()
-            .iter()
-            .filter(|spec| spec.id.starts_with("file.") && !spec.mutates)
-            .map(|spec| spec.id)
-            .collect();
+        let mut pure: Vec<&str> = reg.all().iter().filter(|spec| spec.id.starts_with("file.") && !spec.mutates).map(|spec| spec.id).collect();
         pure.sort_unstable();
         assert_eq!(pure.as_slice(), REVIEWED, "pure file.* commands changed: review each against the Matn approval freeze");
     }

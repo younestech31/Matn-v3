@@ -491,9 +491,7 @@ impl Office {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![contract_id, revision, number, sha256, file_path, signer, now],
             )
-            .map_err(|e| {
-                unique_aware(e, &format!("an approval for contract {contract_id} revision {revision} (or attestation number {number})"))
-            })?;
+            .map_err(|e| unique_aware(e, &format!("an approval for contract {contract_id} revision {revision} (or attestation number {number})")))?;
             let id = tx.last_insert_rowid();
             tx.execute("UPDATE contracts SET state = 'APPROVED', updated_at = ?2 WHERE id = ?1", params![contract_id, now]).map_err(err)?;
             tx.execute(
@@ -757,7 +755,21 @@ impl Office {
     ) -> Result<Contract, String> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (contract_id, ctype, value_cents, parties, registration_ref, publication_ref, delivery_ref, archive_ref, to, draft_exists, hash_valid, extra_audit, now);
+            let _ = (
+                contract_id,
+                ctype,
+                value_cents,
+                parties,
+                registration_ref,
+                publication_ref,
+                delivery_ref,
+                archive_ref,
+                to,
+                draft_exists,
+                hash_valid,
+                extra_audit,
+                now,
+            );
             Err(UNAVAILABLE.into())
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -831,11 +843,7 @@ impl Office {
 #[cfg(not(target_arch = "wasm32"))]
 fn unique_aware(e: rusqlite::Error, context: &str) -> String {
     let msg = err(e);
-    if msg.contains("UNIQUE constraint failed") {
-        format!("{context} already exists")
-    } else {
-        msg
-    }
+    if msg.contains("UNIQUE constraint failed") { format!("{context} already exists") } else { msg }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -846,18 +854,13 @@ fn contract_by_id_conn(conn: &Connection, id: i64) -> Result<Contract, String> {
 /// Reference first, then internal id (see [`Office::find_contract`]).
 #[cfg(not(target_arch = "wasm32"))]
 fn find_contract_conn(conn: &Connection, key: &str) -> Result<Option<Contract>, String> {
-    let by_ref = conn
-        .query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE ref = ?1"), params![key], row_contract)
-        .optional()
-        .map_err(err)?;
+    let by_ref =
+        conn.query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE ref = ?1"), params![key], row_contract).optional().map_err(err)?;
     if by_ref.is_some() {
         return Ok(by_ref);
     }
     match key.trim().parse::<i64>() {
-        Ok(id) => conn
-            .query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE id = ?1"), params![id], row_contract)
-            .optional()
-            .map_err(err),
+        Ok(id) => conn.query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE id = ?1"), params![id], row_contract).optional().map_err(err),
         Err(_) => Ok(None),
     }
 }
@@ -907,8 +910,7 @@ fn ensure_parties_tx(tx: &rusqlite::Transaction<'_>, contract_id: i64, parties: 
     if parties.is_empty() {
         return Ok(());
     }
-    let count: i64 =
-        tx.query_row("SELECT COUNT(*) FROM parties WHERE contract_id = ?1", params![contract_id], |r| r.get(0)).map_err(err)?;
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM parties WHERE contract_id = ?1", params![contract_id], |r| r.get(0)).map_err(err)?;
     if count > 0 {
         return Ok(());
     }
@@ -950,8 +952,7 @@ fn update_refs_tx(
         if value.trim().is_empty() {
             return Ok(());
         }
-        tx.execute(&format!("UPDATE contracts SET {column} = ?2, updated_at = ?3 WHERE id = ?1"), params![contract_id, value, now])
-            .map_err(err)?;
+        tx.execute(&format!("UPDATE contracts SET {column} = ?2, updated_at = ?3 WHERE id = ?1"), params![contract_id, value, now]).map_err(err)?;
         Ok(())
     };
     set("registration_ref", registration_ref)?;
@@ -1004,8 +1005,7 @@ fn attestation_number_tx(tx: &rusqlite::Transaction<'_>, year: &str, revision: i
     let n: i64 = tx
         .query_row("SELECT next FROM attestation_counters WHERE year = ?1 AND revision = ?2", params![year, revision], |r| r.get(0))
         .map_err(err)?;
-    tx.execute("UPDATE attestation_counters SET next = next + 1 WHERE year = ?1 AND revision = ?2", params![year, revision])
-        .map_err(err)?;
+    tx.execute("UPDATE attestation_counters SET next = next + 1 WHERE year = ?1 AND revision = ?2", params![year, revision]).map_err(err)?;
     let rev = if revision > 1 { format!("-R{revision}") } else { String::new() };
     Ok(format!("ATT-{year}-{n:04}{rev}"))
 }
@@ -1028,13 +1028,7 @@ fn latest_approval_conn(conn: &Connection, contract_id: i64) -> Result<Option<Ap
 /// caller's check that the approved file's bytes still match the stored
 /// fingerprint (`Some(true)` only when a file was hashed and matched).
 #[cfg(not(target_arch = "wasm32"))]
-fn check_transition_gate(
-    conn: &Connection,
-    contract: &Contract,
-    to: &str,
-    draft_exists: bool,
-    hash_valid: Option<bool>,
-) -> Result<(), String> {
+fn check_transition_gate(conn: &Connection, contract: &Contract, to: &str, draft_exists: bool, hash_valid: Option<bool>) -> Result<(), String> {
     if !transition_allowed(&contract.state, to) {
         return Err(format!("invalid transition {} → {to}", contract.state));
     }

@@ -227,10 +227,7 @@ fn parse_three(parts: &[&str], order: (usize, usize, usize)) -> Option<Ymd> {
     let nums: Option<Vec<i64>> = parts.iter().map(|p| if all_digits(p) { p.parse().ok() } else { None }).collect();
     let nums = nums?;
     let candidate = Ymd { year: nums[order.0] as i32, month: nums[order.1] as u32, day: nums[order.2] as u32 };
-    let valid = valid_ymd(candidate.year, candidate.month, candidate.day)
-        && nums[order.0] <= 9999
-        && nums[order.1] <= 12
-        && nums[order.2] <= 31;
+    let valid = valid_ymd(candidate.year, candidate.month, candidate.day) && nums[order.0] <= 9999 && nums[order.1] <= 12 && nums[order.2] <= 31;
     if valid { Some(candidate) } else { None }
 }
 
