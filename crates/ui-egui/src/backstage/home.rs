@@ -159,7 +159,6 @@ pub(super) fn open(ui: &mut Ui, app: &mut WordApp) {
     run_actions(app, actions);
 }
 
-
 /// Load the current workspace folder only when its root or path has changed, or when
 /// the user explicitly refreshes. Filesystem access stays in the engine command.
 fn load_office_explorer(app: &mut WordApp) {
@@ -188,23 +187,12 @@ fn load_office_explorer(app: &mut WordApp) {
         (root, path)
     };
 
-    let result = app.session.run(
-        "file.listDirectory",
-        &json!({ "root": root, "path": path, "limit": 200 }),
-    );
+    let result = app.session.run("file.listDirectory", &json!({ "root": root, "path": path, "limit": 200 }));
     let state = &mut app.backstage_state.office_explorer;
     match result {
         Ok(value) => {
-            let canonical_root = value
-                .get("root")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or(&root)
-                .to_string();
-            let current_path = value
-                .get("path")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or(&path)
-                .to_string();
+            let canonical_root = value.get("root").and_then(serde_json::Value::as_str).unwrap_or(&root).to_string();
+            let current_path = value.get("path").and_then(serde_json::Value::as_str).unwrap_or(&path).to_string();
             let entries = value
                 .get("entries")
                 .and_then(serde_json::Value::as_array)
@@ -274,11 +262,7 @@ fn office_explorer(ui: &mut Ui, app: &mut WordApp) {
             }
         });
 
-        let direction = if crate::i18n::current().rtl() {
-            craft::i18n::Direction::Rtl
-        } else {
-            craft::i18n::Direction::Ltr
-        };
+        let direction = if crate::i18n::current().rtl() { craft::i18n::Direction::Rtl } else { craft::i18n::Direction::Ltr };
         let shown_path = craft::i18n::path(current, direction);
         let _ = Text::new(tl!("Folder: {path}").replace("{path}", &shown_path)).shade(Shade::Muted).show(ui);
 
@@ -291,12 +275,8 @@ fn office_explorer(ui: &mut Ui, app: &mut WordApp) {
             error_line(ui, &error);
         } else {
             let query = state.query.trim().to_lowercase();
-            let visible: Vec<_> = state
-                .entries
-                .iter()
-                .filter(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query))
-                .cloned()
-                .collect();
+            let visible: Vec<_> =
+                state.entries.iter().filter(|entry| query.is_empty() || entry.name.to_lowercase().contains(&query)).cloned().collect();
 
             egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                 egui::Grid::new("office-explorer-entries").striped(true).show(ui, |ui| {
@@ -306,11 +286,7 @@ fn office_explorer(ui: &mut Ui, app: &mut WordApp) {
                     ui.end_row();
 
                     for entry in &visible {
-                        let title = if entry.directory {
-                            format!("📁 {}", entry.name)
-                        } else {
-                            format!("📄 {}", entry.name)
-                        };
+                        let title = if entry.directory { format!("📁 {}", entry.name) } else { format!("📄 {}", entry.name) };
                         if ui.link(title).clicked() {
                             if entry.directory {
                                 navigate_to = Some(entry.path.clone());
@@ -326,17 +302,12 @@ fn office_explorer(ui: &mut Ui, app: &mut WordApp) {
             });
 
             if visible.is_empty() {
-                let message = if state.entries.is_empty() {
-                    "This folder is empty."
-                } else {
-                    "No items match your search."
-                };
+                let message = if state.entries.is_empty() { "This folder is empty." } else { "No items match your search." };
                 let _ = Text::new(label(message)).shade(Shade::Muted).show(ui);
             }
             if state.truncated {
-                let _ = Text::new(label("Only the first 200 items are shown. Use WordCraft's browser to browse the rest."))
-                    .shade(Shade::Muted)
-                    .show(ui);
+                let _ =
+                    Text::new(label("Only the first 200 items are shown. Use WordCraft's browser to browse the rest.")).shade(Shade::Muted).show(ui);
             }
         }
     }
