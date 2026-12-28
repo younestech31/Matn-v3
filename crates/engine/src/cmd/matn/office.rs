@@ -34,7 +34,7 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, params};
 
 /// The schema version this build writes; bumped when tables change.
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 #[cfg(target_arch = "wasm32")]
 const UNAVAILABLE: &str = "the Matn office database is unavailable on this platform (Windows desktop only)";
@@ -93,7 +93,8 @@ pub struct Party {
 }
 
 /// An approval (attestation) record: the external fingerprint of one approved
-/// revision — the SHA-256 of the final `.docx` file bytes.
+/// revision — the SHA-256 of the final `.docx` file bytes — plus the fingerprint
+/// of the manifest the gate applied, so the record names its own gate.
 #[derive(Clone, Debug)]
 pub struct Approval {
     pub id: i64,
@@ -101,6 +102,9 @@ pub struct Approval {
     pub revision: i64,
     pub number: String,
     pub sha256: String,
+    /// SHA-256 of the manifest the approval gate applied (empty when the
+    /// revision was approved without one, or before schema v3).
+    pub manifest_sha256: String,
     pub file_path: String,
     pub signer: String,
     pub approved_at: String,
@@ -197,7 +201,7 @@ impl Office {
             return Ok(());
         }
         if version == 0 {
-            // Fresh database: create the current (v2) schema directly.
+            // Fresh database: create the current (v3) schema directly.
             self.conn
                 .execute_batch(
                     "CREATE TABLE IF NOT EXISTS contracts (
@@ -225,6 +229,7 @@ impl Office {
                          revision INTEGER NOT NULL,
                          number TEXT NOT NULL UNIQUE,
                          sha256 TEXT NOT NULL,
+                         manifest_sha256 TEXT NOT NULL DEFAULT '',
                          file_path TEXT NOT NULL DEFAULT '',
                          signer TEXT NOT NULL DEFAULT '',
                          approved_at TEXT NOT NULL,
@@ -245,11 +250,21 @@ impl Office {
                      );",
                 )
                 .map_err(err)?;
+        } else if version == 2 {
+            // v2 → v3: an approval records the fingerprint of the manifest the
+            // gate applied, so the record names its own gate instead of relying
+            // on the caller's word afterwards. Rows approved before v3 keep an
+            // empty fingerprint, which `matn.verify` reports as unrecorded
+            // rather than as a match.
+            self.conn
+                .execute_batch("ALTER TABLE approvals ADD COLUMN manifest_sha256 TEXT NOT NULL DEFAULT '';")
+                .map_err(|e| format!("office database schema v2→v3 migration failed ({e}); the approvals table could not gain manifest_sha256"))?;
         } else {
-            // v1 → v2: approvals gains UNIQUE(number) (rebuilt table) and the
-            // attestation counters are backfilled from the rows already there.
-            // A v1 database whose duplicate numbers cannot satisfy the new
-            // constraint fails loudly here instead of being silently rewritten.
+            // v1 → v2 → v3 in one rebuild: approvals gains UNIQUE(number) and
+            // manifest_sha256, and the attestation counters are backfilled from
+            // the rows already there. A v1 database whose duplicate numbers
+            // cannot satisfy the new constraint fails loudly here instead of
+            // being silently rewritten.
             self.conn
                 .execute_batch(
                     "CREATE TABLE approvals_v2 (
@@ -258,13 +273,14 @@ impl Office {
                          revision INTEGER NOT NULL,
                          number TEXT NOT NULL UNIQUE,
                          sha256 TEXT NOT NULL,
+                         manifest_sha256 TEXT NOT NULL DEFAULT '',
                          file_path TEXT NOT NULL DEFAULT '',
                          signer TEXT NOT NULL DEFAULT '',
                          approved_at TEXT NOT NULL,
                          UNIQUE(contract_id, revision)
                      );
-                     INSERT INTO approvals_v2(id, contract_id, revision, number, sha256, file_path, signer, approved_at)
-                         SELECT id, contract_id, revision, number, sha256, file_path, signer, approved_at FROM approvals;
+                     INSERT INTO approvals_v2(id, contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at)
+                         SELECT id, contract_id, revision, number, sha256, '', file_path, signer, approved_at FROM approvals;
                      DROP TABLE approvals;
                      ALTER TABLE approvals_v2 RENAME TO approvals;
                      CREATE TABLE attestation_counters (
@@ -455,6 +471,18 @@ impl Office {
         }
     }
 
+    /// The detail of the `approved` audit entry: the attestation number, the
+    /// revision and the signer, plus the manifest fingerprint when the gate
+    /// applied one (so the trail names the gate too).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn approval_detail(number: &str, revision: i64, signer: &str, manifest_sha256: &str) -> String {
+        if manifest_sha256.is_empty() {
+            format!("{number} revision {revision} approved by {signer}")
+        } else {
+            format!("{number} revision {revision} approved by {signer}, manifest {manifest_sha256}")
+        }
+    }
+
     /// Approve one revision atomically: find-or-create the contract by
     /// `reference` (created in `DEPOSIT` when absent), apply type/value and
     /// parties, allocate the attestation number, insert the approval row with
@@ -474,13 +502,14 @@ impl Office {
         parties: &[(String, String)],
         revision: i64,
         sha256: &str,
+        manifest_sha256: &str,
         file_path: &str,
         signer: &str,
         now: &str,
     ) -> Result<(Contract, Approval), String> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (reference, ctype, value_cents, parties, revision, sha256, file_path, signer, now);
+            let _ = (reference, ctype, value_cents, parties, revision, sha256, manifest_sha256, file_path, signer, now);
             Err(UNAVAILABLE.into())
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -488,16 +517,16 @@ impl Office {
             let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
             let (contract_id, number) = prepare_in_tx(&tx, reference, ctype, value_cents, parties, revision, now)?;
             tx.execute(
-                "INSERT INTO approvals(contract_id, revision, number, sha256, file_path, signer, approved_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![contract_id, revision, number, sha256, file_path, signer, now],
+                "INSERT INTO approvals(contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![contract_id, revision, number, sha256, manifest_sha256, file_path, signer, now],
             )
             .map_err(|e| unique_aware(e, &format!("an approval for contract {contract_id} revision {revision} (or attestation number {number})")))?;
             let id = tx.last_insert_rowid();
             tx.execute("UPDATE contracts SET state = 'APPROVED', updated_at = ?2 WHERE id = ?1", params![contract_id, now]).map_err(err)?;
             tx.execute(
                 "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'approved', ?2, ?3)",
-                params![contract_id, format!("{number} revision {revision} approved by {signer}"), now],
+                params![contract_id, Office::approval_detail(&number, revision, signer, manifest_sha256), now],
             )
             .map_err(err)?;
             let contract = contract_by_id_conn(&tx, contract_id)?;
@@ -510,6 +539,7 @@ impl Office {
                     revision,
                     number,
                     sha256: sha256.to_string(),
+                    manifest_sha256: manifest_sha256.to_string(),
                     file_path: file_path.to_string(),
                     signer: signer.to_string(),
                     approved_at: now.to_string(),
@@ -563,29 +593,30 @@ impl Office {
         revision: i64,
         number: &str,
         sha256: &str,
+        manifest_sha256: &str,
         file_path: &str,
         signer: &str,
         approved_at: &str,
     ) -> Result<Approval, String> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (contract_id, revision, number, sha256, file_path, signer, approved_at);
+            let _ = (contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at);
             Err(UNAVAILABLE.into())
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
             let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
             tx.execute(
-                "INSERT INTO approvals(contract_id, revision, number, sha256, file_path, signer, approved_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![contract_id, revision, number, sha256, file_path, signer, approved_at],
+                "INSERT INTO approvals(contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at],
             )
             .map_err(|e| unique_aware(e, &format!("an approval for contract {contract_id} revision {revision} (or attestation number {number})")))?;
             let id = tx.last_insert_rowid();
             tx.execute("UPDATE contracts SET state = 'APPROVED', updated_at = ?2 WHERE id = ?1", params![contract_id, approved_at]).map_err(err)?;
             tx.execute(
                 "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'approved', ?2, ?3)",
-                params![contract_id, format!("{number} revision {revision} approved by {signer}"), approved_at],
+                params![contract_id, Office::approval_detail(number, revision, signer, manifest_sha256), approved_at],
             )
             .map_err(err)?;
             tx.commit().map_err(err)?;
@@ -595,6 +626,7 @@ impl Office {
                 revision,
                 number: number.to_string(),
                 sha256: sha256.to_string(),
+                manifest_sha256: manifest_sha256.to_string(),
                 file_path: file_path.to_string(),
                 signer: signer.to_string(),
                 approved_at: approved_at.to_string(),
@@ -642,7 +674,7 @@ impl Office {
         {
             self.conn
                 .query_row(
-                    "SELECT id, contract_id, revision, number, sha256, file_path, signer, approved_at
+                    "SELECT id, contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at
                      FROM approvals WHERE contract_id = ?1 AND revision = ?2",
                     params![contract_id, revision],
                     row_approval,
@@ -663,7 +695,7 @@ impl Office {
         {
             self.conn
                 .query_row(
-                    "SELECT id, contract_id, revision, number, sha256, file_path, signer, approved_at
+                    "SELECT id, contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at
                      FROM approvals WHERE contract_id = ?1 ORDER BY revision DESC LIMIT 1",
                     params![contract_id],
                     row_approval,
@@ -685,7 +717,7 @@ impl Office {
             let mut stmt = self
                 .conn
                 .prepare(
-                    "SELECT id, contract_id, revision, number, sha256, file_path, signer, approved_at
+                    "SELECT id, contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at
                      FROM approvals WHERE contract_id = ?1 ORDER BY revision",
                 )
                 .map_err(err)?;
@@ -1023,7 +1055,7 @@ fn attestation_number_tx(tx: &rusqlite::Transaction<'_>, year: &str, revision: i
 #[cfg(not(target_arch = "wasm32"))]
 fn latest_approval_conn(conn: &Connection, contract_id: i64) -> Result<Option<Approval>, String> {
     conn.query_row(
-        "SELECT id, contract_id, revision, number, sha256, file_path, signer, approved_at
+        "SELECT id, contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at
          FROM approvals WHERE contract_id = ?1 ORDER BY revision DESC LIMIT 1",
         params![contract_id],
         row_approval,
@@ -1108,6 +1140,7 @@ fn row_approval(row: &rusqlite::Row<'_>) -> Result<Approval, rusqlite::Error> {
         revision: row.get("revision")?,
         number: row.get("number")?,
         sha256: row.get("sha256")?,
+        manifest_sha256: row.get("manifest_sha256")?,
         file_path: row.get("file_path")?,
         signer: row.get("signer")?,
         approved_at: row.get("approved_at")?,
@@ -1155,14 +1188,14 @@ mod tests {
         let path = tmp_db("numbers");
         let mut db = Office::open(&path).unwrap();
         let parties = vec![("أحمد".to_string(), "طرف أول".to_string())];
-        let (_, a1) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 1, "aa", "a.docx", "المكتب", NOW).unwrap();
-        let (_, a2) = db.approve_tx(Some("C-B"), "acte", Some(200), &parties, 1, "bb", "b.docx", "المكتب", NOW).unwrap();
-        let (_, a1r2) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 2, "cc", "a2.docx", "المكتب", NOW).unwrap();
+        let (_, a1) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 1, "aa", "", "a.docx", "المكتب", NOW).unwrap();
+        let (_, a2) = db.approve_tx(Some("C-B"), "acte", Some(200), &parties, 1, "bb", "", "b.docx", "المكتب", NOW).unwrap();
+        let (_, a1r2) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 2, "cc", "", "a2.docx", "المكتب", NOW).unwrap();
         assert_eq!(a1.number, "ATT-2026-0001");
         assert_eq!(a2.number, "ATT-2026-0002");
         assert_eq!(a1r2.number, "ATT-2026-0001-R2");
         // A hand-made duplicate number is refused by the UNIQUE column, loudly.
-        let dup = db.record_approval(a1.contract_id, 9, "ATT-2026-0001", "dd", "d.docx", "المكتب", NOW);
+        let dup = db.record_approval(a1.contract_id, 9, "ATT-2026-0001", "dd", "", "d.docx", "المكتب", NOW);
         assert!(dup.unwrap_err().contains("already exists"), "duplicate attestation number must be refused");
     }
 
@@ -1171,8 +1204,8 @@ mod tests {
         let path = tmp_db("atomic");
         let mut db = Office::open(&path).unwrap();
         let parties = vec![("أحمد".to_string(), String::new())];
-        let (contract, _) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 1, "aa", "a.docx", "المكتب", NOW).unwrap();
-        let again = db.approve_tx(Some("C-A"), "acte", Some(999), &parties, 1, "zz", "z.docx", "المكتب", NOW);
+        let (contract, _) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 1, "aa", "", "a.docx", "المكتب", NOW).unwrap();
+        let again = db.approve_tx(Some("C-A"), "acte", Some(999), &parties, 1, "zz", "", "z.docx", "المكتب", NOW);
         assert!(again.unwrap_err().contains("already exists"));
         assert_eq!(db.approvals(contract.id).unwrap().len(), 1, "the failed approval must not be recorded");
         assert_eq!(db.parties(contract.id).unwrap().len(), 1, "parties must not be duplicated by the failed attempt");
@@ -1264,10 +1297,96 @@ mod tests {
         }
         let mut db = Office::open(&path).unwrap();
         let version: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 2);
+        assert_eq!(version, 3);
         let old = db.find_contract("C-OLD").unwrap().unwrap();
         assert_eq!(db.approvals(old.id).unwrap().len(), 1, "the v1 approval survives migration");
-        let (_, next) = db.approve_tx(Some("C-NEW"), "acte", Some(1), &[], 1, "bb", "b.docx", "المكتب", NOW).unwrap();
+        let (_, next) = db.approve_tx(Some("C-NEW"), "acte", Some(1), &[], 1, "bb", "", "b.docx", "المكتب", NOW).unwrap();
         assert_eq!(next.number, "ATT-2026-0002", "the counter is backfilled past the migrated approval");
+    }
+
+    #[test]
+    fn migration_v2_to_v3_adds_the_manifest_fingerprint() {
+        let path = tmp_db("migrate3");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE contracts (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     ref TEXT NOT NULL UNIQUE,
+                     type TEXT NOT NULL DEFAULT '',
+                     state TEXT NOT NULL DEFAULT 'DEPOSIT',
+                     value_cents INTEGER,
+                     registration_ref TEXT NOT NULL DEFAULT '',
+                     publication_ref TEXT NOT NULL DEFAULT '',
+                     delivery_ref TEXT NOT NULL DEFAULT '',
+                     archive_ref TEXT NOT NULL DEFAULT '',
+                     created_at TEXT NOT NULL,
+                     updated_at TEXT NOT NULL
+                 );
+                 CREATE TABLE parties (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     contract_id INTEGER NOT NULL REFERENCES contracts(id),
+                     name TEXT NOT NULL,
+                     role TEXT NOT NULL DEFAULT ''
+                 );
+                 CREATE TABLE approvals (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     contract_id INTEGER NOT NULL REFERENCES contracts(id),
+                     revision INTEGER NOT NULL,
+                     number TEXT NOT NULL UNIQUE,
+                     sha256 TEXT NOT NULL,
+                     file_path TEXT NOT NULL DEFAULT '',
+                     signer TEXT NOT NULL DEFAULT '',
+                     approved_at TEXT NOT NULL,
+                     UNIQUE(contract_id, revision)
+                 );
+                 CREATE TABLE audit (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     contract_id INTEGER,
+                     event TEXT NOT NULL,
+                     detail TEXT NOT NULL DEFAULT '',
+                     at TEXT NOT NULL
+                 );
+                 CREATE TABLE attestation_counters (
+                     year TEXT NOT NULL,
+                     revision INTEGER NOT NULL,
+                     next INTEGER NOT NULL,
+                     PRIMARY KEY(year, revision)
+                 );
+                 PRAGMA user_version = 2;
+                 INSERT INTO contracts(ref, state, created_at, updated_at) VALUES ('C-V2', 'APPROVED', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                 INSERT INTO approvals(contract_id, revision, number, sha256, approved_at)
+                     VALUES (1, 1, 'ATT-2026-0001', 'aa', '2026-01-05T00:00:00Z');",
+            )
+            .unwrap();
+        }
+        let mut db = Office::open(&path).unwrap();
+        let version: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 3);
+        let old = db.find_contract("C-V2").unwrap().unwrap();
+        let rows = db.approvals(old.id).unwrap();
+        assert_eq!(rows.len(), 1, "the v2 approval survives migration");
+        assert_eq!(rows[0].sha256, "aa");
+        assert_eq!(rows[0].manifest_sha256, "", "a pre-v3 approval keeps an empty fingerprint");
+        let fresh = db.record_approval(old.id, 2, "ATT-2026-0002", "bb", "gate", "b.docx", "المكتب", NOW).unwrap();
+        assert_eq!(fresh.manifest_sha256, "gate", "the migrated table stores the new fingerprint");
+        assert_eq!(db.approval_for(old.id, 2).unwrap().unwrap().manifest_sha256, "gate");
+    }
+
+    #[test]
+    fn an_approval_records_the_manifest_fingerprint_in_row_and_audit() {
+        let path = tmp_db("fingerprint");
+        let mut db = Office::open(&path).unwrap();
+        let (contract, stored) = db.approve_tx(Some("C-G"), "acte", None, &[], 1, "aa", "gate", "a.docx", "المكتب", NOW).unwrap();
+        assert_eq!(stored.manifest_sha256, "gate");
+        assert_eq!(db.approval_for(contract.id, 1).unwrap().unwrap().manifest_sha256, "gate");
+        let trail = db.audit_trail(contract.id, 10).unwrap();
+        assert!(trail.iter().any(|r| r.detail.contains("manifest gate")), "the audit entry names the gate: {trail:?}");
+        // Without a manifest the fingerprint is empty and the audit entry keeps
+        // its old shape (older readers and exports still match).
+        let (_, plain) = db.approve_tx(Some("C-H"), "acte", None, &[], 1, "bb", "", "b.docx", "المكتب", NOW).unwrap();
+        assert_eq!(plain.manifest_sha256, "");
+        let trail = db.audit_trail(plain.contract_id, 10).unwrap();
+        assert!(trail.iter().all(|r| !r.detail.contains("manifest")), "no gate, no gate note: {trail:?}");
     }
 }
