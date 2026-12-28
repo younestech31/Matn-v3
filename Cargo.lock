@@ -7258,6 +7258,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "skrifa"
+version = "0.50.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e85ba678a6023a063d0a78c8770f1c166674ef46af13523d05eff67430f79dfe"
+dependencies = [
+ "bytemuck",
+ "once_cell",
+ "read-fonts 0.47.0",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9283,7 +9296,7 @@ dependencies = [
  "kurbo",
  "log",
  "serde_json",
- "skrifa 0.49.0",
+ "skrifa 0.50.0",
  "unicode-bidi",
  "unicode-script",
  "wuff",
