@@ -2,6 +2,9 @@
 
 Snapshot source: `storytold/wordcraft` `main` @
 `0b66abce45518e544b049e0ba55c3a2dcec84da6` (2026-12-26). See `docs/ORIGIN.md`.
+Substrate since the 2026-12-28 sync: upstream `ecac50fb82e15f0bcf7c8432a2b25815ef913a2e`
+(365 commits past the snapshot pin) — the deletions listed here were re-asserted
+against it, so they still describe the tree. Sync log: `docs/upstream-sync.md`.
 Goal of this phase: copy + clean + Windows-only baseline. No Matn logic added.
 
 ## Folder structure (upstream, before cleanup)
@@ -170,3 +173,25 @@ does not store them by default), test execution ~0.1 min. The remaining
 compile time is workspace code; further gains would need job splitting
 (deferred, with an aggregator required-check) or caching workspace crates
 (cache-size and invalidation risk — revisit only if the median regresses).
+
+
+## Sync note (2026-12-28): the phase-1 deletions survived the first real merge
+
+The first upstream merge (`upstream/main` @ `ecac50fb8`) ran on the bridged
+history, so the deletions above stayed deleted without manual work. Two things
+still tried to come back and were refused:
+
+- `.github/workflows/cache-prune.yml` — upstream modified it after the pin; the
+  merge raised a modify/delete conflict and our deletion won (it prunes the
+  shared-gate cache this repository does not build).
+- `.github/workflows/nightly-cache-cleanup.yml` — a file upstream **added** after
+  the pin inside a removed area: it arrived as a clean addition with no conflict,
+  which is the failure mode to watch for on every sync (see the guard in
+  `docs/upstream-sync.md`). Deleted.
+
+`.github/workflows/ci.yml` kept Matn's Windows-only version whole (upstream's
+rewrite is the `craft-common-actions` shared gate plus ubuntu nightly cache and
+issue jobs, including a `schedule:` trigger that auto-merged into `on:` before
+the file was restored). No new packaging/, apps/wordcraft-web/, docs/brand/ or
+sonar paths returned. New upstream app sources (`apps/wordcraft/src/first_theme.rs`,
+`start_failure.rs`) are kept — they belong to the Windows app we ship.
