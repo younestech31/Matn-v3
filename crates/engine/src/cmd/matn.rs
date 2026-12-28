@@ -913,7 +913,6 @@ fn approve_finish(
     lock_tags: Option<&HashSet<String>>,
     target: &Path,
     pending: &Path,
-    manifest_sha256: &str,
 ) -> Result<(String, office::Approval), CmdError> {
     // Freeze, then stamp the attestation identity (never the hash).
     s.run("review.restrict", &json!({"mode": "readOnly"}))?;
@@ -945,7 +944,7 @@ fn approve_finish(
     // record failure leaves only the recoverable pending file behind, never a
     // final approved-labelled file without its record.
     let approval = db
-        .record_approval(contract.id, revision, number, &hash, manifest_sha256, &target.to_string_lossy(), signer, now)
+        .record_approval(contract.id, revision, number, &hash, &target.to_string_lossy(), signer, now)
         .map_err(|e| {
             CmdError::Failed(format!(
                 "matn.approve: the office record could not be written ({e}); nothing was approved. The pending file at {} was not promoted — retry the approval or remove it",
@@ -1006,8 +1005,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Disabled("matn.approve: stop protection before approving".into()));
     }
     let manifest = load_manifest(v)?;
-    let lock_tags = approve_gate(s, manifest.as_ref().map(|m| &m.manifest))?;
-    let manifest_sha256 = manifest.as_ref().map(|m| m.sha256.clone()).unwrap_or_default();
+    let lock_tags = approve_gate(s, manifest.as_ref())?;
 
     let signer = match p::str(v, "signer").map(str::trim).filter(|x| !x.is_empty()) {
         Some(x) => x.to_string(),
@@ -1021,7 +1019,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let value_cents = value_cents_param(v)?;
     let parties = parse_parties(v)?;
     let ctype = p::str(v, "type").unwrap_or("").to_string();
-    let manifest_type = manifest.as_ref().map(|m| m.manifest.key.clone()).unwrap_or_default();
+    let manifest_type = manifest.as_ref().map(|m| m.key.clone()).unwrap_or_default();
 
     // The approved file's path: the fingerprint is recorded over its final bytes.
     let target = p::str(v, "path").map(PathBuf::from).or_else(|| s.path.clone());
@@ -1042,19 +1040,6 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params(format!(
             "matn.approve: {} already exists and is not this session's document — refusing to overwrite it (open that file and approve it, or choose a new `path`)",
             target.display()
-        )));
-    }
-    // A converted template carries its conversion record beside it, and that
-    // record is the gate that travels with the file: an inline manifest, no
-    // manifest at all, or a different file could narrow it while the approval
-    // recorded the caller's word. Require the record itself (its fingerprint is
-    // what the approval will store).
-    let record_gate = conversion_record(&target).filter(|(_, expected)| manifest_sha256 != *expected);
-    if let Some((record, _)) = record_gate {
-        return Err(CmdError::Params(format!(
-            "matn.approve: {} carries a conversion record ({}) — approve with that record in `manifestPath` so the recorded gate is the one that travels with the file",
-            target.display(),
-            record.display()
         )));
     }
 
@@ -1091,7 +1076,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let pending = pending_path(&target);
     crate::file_access::check_write(&target.to_string_lossy()).map_err(CmdError::Failed)?;
     let snapshot = (s.doc.clone(), s.path.clone(), s.dirty);
-    let outcome = approve_finish(s, &mut db, &contract, &number, revision, &signer, &now, lock_tags.as_ref(), &target, &pending, &manifest_sha256);
+    let outcome = approve_finish(s, &mut db, &contract, &number, revision, &signer, &now, lock_tags.as_ref(), &target, &pending);
     let (hash, approval) = match outcome {
         Ok(done) => done,
         Err(e) => {
@@ -1106,7 +1091,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     // Freeze by the office record just written — never by a DOCX property
     // (YOU-210, ADR-0004).
     s.seed_matn_verdict(matn_locator(s), Some(db_path.clone()), super::protect::MatnFreeze::Approved);
-    let mut out = json!({
+    Ok(json!({
         "state": "approved",
         "revision": revision,
         "signer": signer,
@@ -1115,11 +1100,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         "contractId": contract.reference,
         "sha256": hash,
         "path": target.to_string_lossy().into_owned(),
-    });
-    if !manifest_sha256.is_empty() {
-        out["manifestSha256"] = json!(manifest_sha256);
-    }
-    Ok(out)
+    }))
 }
 
 /// `matn.newVersion`: from the approved (frozen) state, open the next revision
@@ -1351,7 +1332,6 @@ fn status(s: &mut Session, v: &Value) -> CmdResult {
                                 "number": approval.number,
                                 "revision": approval.revision,
                                 "sha256": approval.sha256,
-                                "manifestSha256": approval.manifest_sha256,
                                 "filePath": approval.file_path,
                                 "signer": approval.signer,
                                 "approvedAt": approval.approved_at,
@@ -1451,7 +1431,6 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
         "valid": computed == approval.sha256,
         "stored": approval.sha256,
         "computed": computed,
-        "manifestSha256": approval.manifest_sha256,
         "source": "file",
         "approvalId": approval.number,
         "contractId": contract.reference,
@@ -1546,17 +1525,7 @@ fn office_status(s: &mut Session, v: &Value) -> CmdResult {
             let approvals: Vec<Value> = db
                 .approvals(contract.id).map_err(CmdError::Failed)?
                 .into_iter()
-                .map(|a| {
-                    json!({
-                        "number": a.number,
-                        "revision": a.revision,
-                        "sha256": a.sha256,
-                        "manifestSha256": a.manifest_sha256,
-                        "filePath": a.file_path,
-                        "signer": a.signer,
-                        "approvedAt": a.approved_at,
-                    })
-                })
+                .map(|a| json!({"number": a.number, "revision": a.revision, "sha256": a.sha256, "filePath": a.file_path, "signer": a.signer, "approvedAt": a.approved_at}))
                 .collect();
             let audit: Vec<Value> = db
                 .audit_trail(contract.id, 50)
