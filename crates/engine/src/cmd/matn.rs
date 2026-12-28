@@ -2153,11 +2153,7 @@ mod tests {
             .filter(|(_, p)| p.kind == wordcraft_doc::PartKind::Header)
             .any(|(id, _)| s2.doc.control_ranges(StoryRef::Part(*id)).iter().any(|r| r.control.lock == ControlLock::SdtContentLocked));
         assert!(header_locked, "header lock persisted in the saved file");
-        let v = run(
-            &mut s2,
-            "matn.verify",
-            json!({"office": office.clone(), "path": dir.join("contract.docx")}),
-        );
+        let v = run(&mut s2, "matn.verify", json!({"office": office.clone(), "path": dir.join("contract.docx")}));
         assert_eq!(v["valid"], json!(true), "verify: {v}");
     }
 
