@@ -196,7 +196,7 @@ fn fmt_int_commas(n: i64) -> String {
         out.push('-');
     }
     for (i, b) in bytes.iter().enumerate() {
-        if i > 0 && (bytes.len() - i) % 3 == 0 {
+        if i > 0 && (bytes.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(*b as char);
@@ -288,18 +288,10 @@ pub fn area_words_cents(cents: i64, genitive: bool, with_numbers: bool) -> Strin
     text
 }
 
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        2 => {
-            if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
-                29
-            } else {
-                28
-            }
-        }
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
+/// Whether `(year, month, day)` is a real Gregorian date. Calendar correctness is
+/// `chrono`'s job (AGENTS.md rule 12: no hand-rolled calendar code).
+fn chrono_valid_date(year: i32, month: u32, day: u32) -> bool {
+    chrono::NaiveDate::from_ymd_opt(year, month, day).is_some()
 }
 
 /// `2026-12-18` (nom) → `الثامن عشر ديسمبر عام ألفان وستة وعشرون`; `with_numbers`
@@ -334,16 +326,32 @@ pub fn day_month_words(month: u32, day: u32) -> String {
     format!("{} {}", day_ordinal(day), month_word(month))
 }
 
-/// Whether `(year, month, day)` is a real Gregorian date.
+/// Whether `(year, month, day)` is a real Gregorian date in the supported range.
 pub fn valid_date(year: i32, month: u32, day: u32) -> bool {
-    (1..=9999).contains(&year) && (1..=12).contains(&month) && day >= 1 && day <= days_in_month(year, month)
+    (1..=9999).contains(&year) && chrono_valid_date(year, month, day)
 }
 
+/// A formula value as integer hundredths, when the value **is** an exact number of
+/// hundredths.
+///
+/// The value arrives as an `f64` (Word table formulas are floating point), so an
+/// exact-hundredth decimal like `5888.64` is only approximately representable:
+/// accepted when `value * 100` lands within floating-point representation error of
+/// a whole number of cents. A value that is genuinely not a whole number of
+/// hundredths (`1.005`, a third of a dinar, the result of a division) is refused —
+/// never silently rounded to a different amount of money. Callers keep the digits
+/// in that case, and the Matn approval gate refuses the field outright, so the
+/// spoken words can never disagree with the exact-cents `matn.setAmount` path by
+/// rounding.
 fn cents_from_value(value: f64) -> Option<i64> {
     if !value.is_finite() || value < 0.0 {
         return None;
     }
-    let cents = (value * 100.0).round();
+    let scaled = value * 100.0;
+    let cents = scaled.round();
+    if (scaled - cents).abs() > scaled.abs() * f64::EPSILON * 8.0 + 1e-9 {
+        return None;
+    }
     if cents > MAX_NUMBER as f64 * 100.0 {
         return None;
     }
@@ -385,7 +393,7 @@ pub fn year_value_words(value: f64) -> Option<String> {
 /// as `YYYYMMDD` (`20260304` → `الرابع مارس عام ألفان وستة وعشرون (2026-03-04)`), or
 /// `None` when it is not a real date in that form.
 pub fn date_value_words(value: f64, genitive: bool) -> Option<String> {
-    if !value.is_finite() || value.fract() != 0.0 || value < 0.0 || value > 99_991_231.0 {
+    if !value.is_finite() || value.fract() != 0.0 || !(0.0..=99_991_231.0).contains(&value) {
         return None;
     }
     let n = value as i64;
@@ -406,6 +414,19 @@ mod tests {
         assert_eq!(amount_value_words(1.0, false).as_deref(), Some("دينار جزائري واحد (1 دج)"));
         assert_eq!(amount_value_words(-1.0, false), None);
         assert_eq!(amount_value_words(f64::NAN, false), None);
+    }
+
+    #[test]
+    fn matn_tafqit_inexact_hundredths_are_refused_not_rounded() {
+        // Money agreement (ADR-0002): a formula value that is not a whole number of
+        // hundredths must never be silently rounded into different words.
+        assert_eq!(amount_value_words(1.005, false), None, "1.005 is not a whole number of cents");
+        assert_eq!(amount_value_words(2.675, false), None);
+        assert_eq!(amount_value_words(10.0 / 3.0, false), None);
+        assert_eq!(area_value_words(1.005, false), None);
+        // Representable hundredths still word exactly.
+        assert!(amount_value_words(0.29, false).unwrap().contains("(0.29 دج)"));
+        assert!(amount_value_words(5888.64, false).is_some());
     }
 
     #[test]

@@ -216,6 +216,12 @@ impl Session {
         let restore = v.get("restore");
         let discard = v.get("discard");
         let reclaim = v.get("reclaimBackups");
+        if restore.is_some() {
+            // Restoring a recovered copy reseeds the session document. An approved
+            // (frozen) document goes through matn.newVersion instead; this command
+            // is pure (no undo step), so the mutating-command freeze cannot see it.
+            crate::cmd::file::refuse_if_approved(self, "file.recover")?;
+        }
         if [restore.is_some(), discard.is_some(), reclaim.is_some()].into_iter().filter(|&b| b).count() > 1 {
             return Err(CmdError::Params("choose restore, discard, or reclaimBackups".into()));
         }

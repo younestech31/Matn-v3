@@ -224,7 +224,7 @@ fn edit_eq<R>(s: &mut Session, at: &Pos, restyle: bool, f: impl FnOnce(&mut Math
     let omml_before_nonempty = !math.omml.is_empty();
     let r = f(&mut candidate, &mut next_display);
     // Materializing cached linear text alone deepens nothing: check only a changed tree.
-    if candidate.nodes != *nodes_before && !(restyle && !normalized) {
+    if candidate.nodes != *nodes_before && (!restyle || normalized) {
         check_nesting(nodes_before, &candidate.nodes, at)?;
     }
     let new_linear = if candidate.linear { plain(&candidate.nodes) } else { to_linear(&candidate.nodes) };

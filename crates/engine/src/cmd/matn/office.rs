@@ -15,6 +15,18 @@
 //! archive bundle). Schema migrations run through `PRAGMA user_version`.
 //!
 //! Single user, single office, local file (the Windows desktop target); no sync.
+//!
+//! Schema v2 hardens the attestation ledger: approval `number` is UNIQUE, and
+//! attestation numbers per (year, revision) come from the `attestation_counters`
+//! table allocated **inside** the approval transaction — never a COUNT(*) read in
+//! a separate call, which let a desktop session and a CLI/agent session mint the
+//! same number. `matn.approve` allocates the contract identity in one
+//! `IMMEDIATE` transaction ([`Office::prepare_approval`]) because the reference
+//! and number are stamped into the document before it is hashed, then records
+//! the approval in a second one; a lifecycle
+//! transition applies its params and its gate in one transaction too
+//! ([`Office::transition_tx`]): a failure rolls everything back instead of
+//! leaving an orphan contract or pre-applied terms behind.
 
 use std::path::Path;
 
@@ -22,8 +34,9 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags, params};
 
 /// The schema version this build writes; bumped when tables change.
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
+#[cfg(target_arch = "wasm32")]
 const UNAVAILABLE: &str = "the Matn office database is unavailable on this platform (Windows desktop only)";
 
 /// The nine lifecycle states, in order (reference `ce/lifecycle.py` `ORDER`).
@@ -180,7 +193,11 @@ impl Office {
         if version > SCHEMA_VERSION {
             return Err(format!("office database schema v{version} is newer than this build (v{SCHEMA_VERSION})"));
         }
-        if version < SCHEMA_VERSION {
+        if version == SCHEMA_VERSION {
+            return Ok(());
+        }
+        if version == 0 {
+            // Fresh database: create the current (v2) schema directly.
             self.conn
                 .execute_batch(
                     "CREATE TABLE IF NOT EXISTS contracts (
@@ -206,7 +223,7 @@ impl Office {
                          id INTEGER PRIMARY KEY AUTOINCREMENT,
                          contract_id INTEGER NOT NULL REFERENCES contracts(id),
                          revision INTEGER NOT NULL,
-                         number TEXT NOT NULL,
+                         number TEXT NOT NULL UNIQUE,
                          sha256 TEXT NOT NULL,
                          file_path TEXT NOT NULL DEFAULT '',
                          signer TEXT NOT NULL DEFAULT '',
@@ -219,11 +236,53 @@ impl Office {
                          event TEXT NOT NULL,
                          detail TEXT NOT NULL DEFAULT '',
                          at TEXT NOT NULL
+                     );
+                     CREATE TABLE IF NOT EXISTS attestation_counters (
+                         year TEXT NOT NULL,
+                         revision INTEGER NOT NULL,
+                         next INTEGER NOT NULL,
+                         PRIMARY KEY(year, revision)
                      );",
                 )
                 .map_err(err)?;
-            self.conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}")).map_err(err)?;
+        } else {
+            // v1 → v2: approvals gains UNIQUE(number) (rebuilt table) and the
+            // attestation counters are backfilled from the rows already there.
+            // A v1 database whose duplicate numbers cannot satisfy the new
+            // constraint fails loudly here instead of being silently rewritten.
+            self.conn
+                .execute_batch(
+                    "CREATE TABLE approvals_v2 (
+                         id INTEGER PRIMARY KEY AUTOINCREMENT,
+                         contract_id INTEGER NOT NULL REFERENCES contracts(id),
+                         revision INTEGER NOT NULL,
+                         number TEXT NOT NULL UNIQUE,
+                         sha256 TEXT NOT NULL,
+                         file_path TEXT NOT NULL DEFAULT '',
+                         signer TEXT NOT NULL DEFAULT '',
+                         approved_at TEXT NOT NULL,
+                         UNIQUE(contract_id, revision)
+                     );
+                     INSERT INTO approvals_v2(id, contract_id, revision, number, sha256, file_path, signer, approved_at)
+                         SELECT id, contract_id, revision, number, sha256, file_path, signer, approved_at FROM approvals;
+                     DROP TABLE approvals;
+                     ALTER TABLE approvals_v2 RENAME TO approvals;
+                     CREATE TABLE attestation_counters (
+                         year TEXT NOT NULL,
+                         revision INTEGER NOT NULL,
+                         next INTEGER NOT NULL,
+                         PRIMARY KEY(year, revision)
+                     );
+                     INSERT INTO attestation_counters(year, revision, next)
+                         SELECT substr(approved_at, 1, 4), revision, COUNT(*) + 1 FROM approvals GROUP BY 1, 2;",
+                )
+                .map_err(|e| {
+                    format!(
+                        "office database schema v1→v2 migration failed ({e}); a v1 database with duplicate attestation numbers needs manual repair before upgrade"
+                    )
+                })?;
         }
+        self.conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}")).map_err(err)?;
         Ok(())
     }
 
@@ -236,7 +295,9 @@ impl Office {
     }
 
     /// Insert a new contract in `DEPOSIT` (إيداع) and return its row. `reference`
-    /// is generated (`C-000001`…) when not given.
+    /// is generated (`C-000001`…) when not given. The generated reference derives
+    /// from the AUTOINCREMENT high-water mark inside an IMMEDIATE transaction, so
+    /// a desktop session and a CLI/agent session cannot mint the same reference.
     pub fn create_contract(
         &mut self,
         reference: Option<&str>,
@@ -252,34 +313,16 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let tx = self.conn.transaction().map_err(err)?;
-            let reference = match reference.map(str::trim).filter(|r| !r.is_empty()) {
-                Some(r) => r.to_string(),
-                None => {
-                    let next: i64 = tx.query_row("SELECT COALESCE(MAX(id), 0) + 1 FROM contracts", [], |r| r.get(0)).map_err(err)?;
-                    format!("C-{next:06}")
-                }
-            };
-            tx.execute(
-                "INSERT INTO contracts(ref, type, state, value_cents, created_at, updated_at) VALUES (?1, ?2, 'DEPOSIT', ?3, ?4, ?4)",
-                params![reference, ctype, value_cents, now],
-            )
-            .map_err(err)?;
-            let id = tx.last_insert_rowid();
-            for (name, role) in parties {
-                tx.execute("INSERT INTO parties(contract_id, name, role) VALUES (?1, ?2, ?3)", params![id, name, role]).map_err(err)?;
-            }
-            tx.execute(
-                "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'created', ?2, ?3)",
-                params![id, format!("contract {reference} deposited"), now],
-            )
-            .map_err(err)?;
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+            let id = create_contract_tx(&tx, reference, ctype, value_cents, parties, now)?;
             tx.commit().map_err(err)?;
             self.contract_by_id(id)
         }
     }
 
-    /// The contract with this internal id or reference, if it exists.
+    /// The contract with this reference or internal id, if it exists. The
+    /// reference wins: a contract whose reference is numeric (`"42"`) is found by
+    /// that reference, never shadowed by the unrelated contract with id 42.
     pub fn find_contract(&self, key: &str) -> Result<Option<Contract>, String> {
         #[cfg(target_arch = "wasm32")]
         {
@@ -288,15 +331,7 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let found = if let Ok(id) = key.trim().parse::<i64>() { self.contract_by_id(id).ok() } else { None };
-            match found {
-                Some(c) => Ok(Some(c)),
-                None => self
-                    .conn
-                    .query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE ref = ?1"), params![key], row_contract)
-                    .optional()
-                    .map_err(err),
-            }
+            find_contract_conn(&self.conn, key)
         }
     }
 
@@ -420,23 +455,100 @@ impl Office {
         }
     }
 
-    /// The next attestation number for `year` (`ATT-2026-0001`, with `-R2`… for a
-    /// later revision — the reference `attestation_number`), counting the
-    /// approvals already recorded that year.
-    pub fn next_attestation_number(&self, year: &str, revision: i64) -> Result<String, String> {
+    /// Approve one revision atomically: find-or-create the contract by
+    /// `reference` (created in `DEPOSIT` when absent), apply type/value and
+    /// parties, allocate the attestation number, insert the approval row with
+    /// the final file's SHA-256, move the contract to `APPROVED` and write the
+    /// audit entry — all in ONE immediate transaction. Any failure (a duplicate
+    /// revision, a duplicate attestation number, a database error) rolls the
+    /// whole thing back: no orphan contract, no half-applied terms, no approval
+    /// without its contract update. (`matn.approve` uses the two-step
+    /// `prepare_approval` + `record_approval` instead: the attestation number
+    /// must be stamped into the document before its bytes are hashed.)
+    #[allow(clippy::too_many_arguments)]
+    pub fn approve_tx(
+        &mut self,
+        reference: Option<&str>,
+        ctype: &str,
+        value_cents: Option<i64>,
+        parties: &[(String, String)],
+        revision: i64,
+        sha256: &str,
+        file_path: &str,
+        signer: &str,
+        now: &str,
+    ) -> Result<(Contract, Approval), String> {
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (year, revision);
+            let _ = (reference, ctype, value_cents, parties, revision, sha256, file_path, signer, now);
             Err(UNAVAILABLE.into())
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let count: i64 = self
-                .conn
-                .query_row("SELECT COUNT(*) FROM approvals WHERE substr(approved_at, 1, 4) = ?1", params![year], |r| r.get(0))
-                .map_err(err)?;
-            let rev = if revision > 1 { format!("-R{revision}") } else { String::new() };
-            Ok(format!("ATT-{year}-{:04}{rev}", count + 1))
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+            let (contract_id, number) = prepare_in_tx(&tx, reference, ctype, value_cents, parties, revision, now)?;
+            tx.execute(
+                "INSERT INTO approvals(contract_id, revision, number, sha256, file_path, signer, approved_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![contract_id, revision, number, sha256, file_path, signer, now],
+            )
+            .map_err(|e| unique_aware(e, &format!("an approval for contract {contract_id} revision {revision} (or attestation number {number})")))?;
+            let id = tx.last_insert_rowid();
+            tx.execute("UPDATE contracts SET state = 'APPROVED', updated_at = ?2 WHERE id = ?1", params![contract_id, now]).map_err(err)?;
+            tx.execute(
+                "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'approved', ?2, ?3)",
+                params![contract_id, format!("{number} revision {revision} approved by {signer}"), now],
+            )
+            .map_err(err)?;
+            let contract = contract_by_id_conn(&tx, contract_id)?;
+            tx.commit().map_err(err)?;
+            Ok((
+                contract,
+                Approval {
+                    id,
+                    contract_id,
+                    revision,
+                    number,
+                    sha256: sha256.to_string(),
+                    file_path: file_path.to_string(),
+                    signer: signer.to_string(),
+                    approved_at: now.to_string(),
+                },
+            ))
+        }
+    }
+
+    /// The identity half of an approval, committed on its own: find-or-create
+    /// the contract by `reference`, apply type/value and parties, and allocate
+    /// the attestation number — one IMMEDIATE transaction, so the number can
+    /// never be minted twice. `matn.approve` needs the contract reference and
+    /// the number **before** it stamps and hashes the document (the fingerprint
+    /// covers the bytes that carry them), then records the approval itself with
+    /// [`Office::record_approval`] once the final bytes exist; a failure there
+    /// is compensated with [`Office::delete_approval`]. A crash between the two
+    /// steps leaves a deposited contract and a gap in the attestation sequence
+    /// — never a duplicate number and never an approval without its file.
+    pub fn prepare_approval(
+        &mut self,
+        reference: Option<&str>,
+        ctype: &str,
+        value_cents: Option<i64>,
+        parties: &[(String, String)],
+        revision: i64,
+        now: &str,
+    ) -> Result<(Contract, String), String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (reference, ctype, value_cents, parties, revision, now);
+            Err(UNAVAILABLE.into())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+            let (contract_id, number) = prepare_in_tx(&tx, reference, ctype, value_cents, parties, revision, now)?;
+            let contract = contract_by_id_conn(&tx, contract_id)?;
+            tx.commit().map_err(err)?;
+            Ok((contract, number))
         }
     }
 
@@ -462,13 +574,13 @@ impl Office {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let tx = self.conn.transaction().map_err(err)?;
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
             tx.execute(
                 "INSERT INTO approvals(contract_id, revision, number, sha256, file_path, signer, approved_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![contract_id, revision, number, sha256, file_path, signer, approved_at],
             )
-            .map_err(err)?;
+            .map_err(|e| unique_aware(e, &format!("an approval for contract {contract_id} revision {revision} (or attestation number {number})")))?;
             let id = tx.last_insert_rowid();
             tx.execute("UPDATE contracts SET state = 'APPROVED', updated_at = ?2 WHERE id = ?1", params![contract_id, approved_at]).map_err(err)?;
             tx.execute(
@@ -602,77 +714,91 @@ impl Office {
             if !ORDER.contains(&to.as_str()) {
                 return Err(format!("unknown lifecycle state {to:?}: {}", ORDER.join(", ")));
             }
-            let contract = self.contract_by_id(contract_id)?;
-            if !transition_allowed(&contract.state, &to) {
-                return Err(format!("invalid transition {} → {to}", contract.state));
-            }
-            let latest = self.latest_approval(contract_id)?;
-            let refuse = |reason: String| -> Result<Contract, String> { Err(format!("transition {} → {to} refused: {reason}", contract.state)) };
-            match to.as_str() {
-                "DRAFTED" => {
-                    // DEPOSIT → DRAFTED needs a draft; APPROVED/INDEXED → DRAFTED is
-                    // the new-revision side hop and needs none.
-                    if contract.state == "DEPOSIT" && !draft_exists {
-                        return refuse("لا توجد مسوّدة محفوظة".into());
-                    }
-                }
-                "APPROVED" => {
-                    // Only matn.approve (the document gate + freeze) may approve:
-                    // the office row follows an existing approval record.
-                    if latest.is_none() {
-                        return refuse("العقد غير معتمد بعد — اعتمد الوثيقة أولًا (matn.approve)".into());
-                    }
-                }
-                "INDEXED" => {
-                    let mut reasons: Vec<String> = Vec::new();
-                    if latest.is_none() {
-                        reasons.push("يجب اعتماد المسوّدة وتوقيعها قبل الفهرسة".into());
-                    }
-                    if contract.ctype.trim().is_empty() {
-                        reasons.push("نوع العقد غير محدد".into());
-                    }
-                    if contract.value_cents.is_none() {
-                        reasons.push("القيمة المصرحة غير محددة".into());
-                    }
-                    if self.parties(contract_id)?.is_empty() {
-                        reasons.push("الطرف الأول مطلوب للفهرسة".into());
-                    }
-                    if !reasons.is_empty() {
-                        return refuse(reasons.join("؛ "));
-                    }
-                }
-                "EXPORTED" => {
-                    if latest.is_none() {
-                        return refuse("الإصدار غير معتمد — لا يمكن التصدير الرسمي قبل اعتماد الإصدار الحالي".into());
-                    }
-                    if hash_valid != Some(true) {
-                        return refuse("بصمة الملف المعتمد غير مطابقة أو لم تُتحقق منها".into());
-                    }
-                }
-                "REGISTERED" if contract.registration_ref.trim().is_empty() => {
-                    return refuse("مرجع التسجيل غير مُدخل".into());
-                }
-                "PUBLISHED" if contract.publication_ref.trim().is_empty() => {
-                    return refuse("مرجع الشهر العقاري غير مُدخل".into());
-                }
-                "DELIVERED" if contract.delivery_ref.trim().is_empty() => {
-                    return refuse("لا يوجد سجل تسليم".into());
-                }
-                "ARCHIVED" if contract.archive_ref.trim().is_empty() => {
-                    return refuse("لم تُنشأ حزمة أرشيف".into());
-                }
-                _ => {}
-            }
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+            let contract = contract_by_id_conn(&tx, contract_id)?;
+            check_transition_gate(&tx, &contract, &to, draft_exists, hash_valid)?;
             let from = contract.state.clone();
-            let tx = self.conn.transaction().map_err(err)?;
             tx.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
             tx.execute(
                 "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'transition', ?2, ?3)",
                 params![contract_id, format!("{from} → {to}"), now],
             )
             .map_err(err)?;
+            let updated = contract_by_id_conn(&tx, contract_id)?;
             tx.commit().map_err(err)?;
-            self.contract_by_id(contract_id)
+            Ok(updated)
+        }
+    }
+
+    /// A lifecycle transition that also applies the command's params (type,
+    /// authorized value, parties, integration refs) — atomically: the params,
+    /// the gate check and the state move commit together, so a refused
+    /// transition leaves the contract row exactly as it was (previously the
+    /// terms were written first and a refusal still mutated the record).
+    /// `extra_audit` optionally writes one more audit row in the same
+    /// transaction (the new-revision event of `matn.newVersion`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn transition_tx(
+        &mut self,
+        contract_id: i64,
+        ctype: &str,
+        value_cents: Option<i64>,
+        parties: &[(String, String)],
+        registration_ref: &str,
+        publication_ref: &str,
+        delivery_ref: &str,
+        archive_ref: &str,
+        to: &str,
+        draft_exists: bool,
+        hash_valid: Option<bool>,
+        extra_audit: Option<(&str, &str)>,
+        now: &str,
+    ) -> Result<Contract, String> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = (
+                contract_id,
+                ctype,
+                value_cents,
+                parties,
+                registration_ref,
+                publication_ref,
+                delivery_ref,
+                archive_ref,
+                to,
+                draft_exists,
+                hash_valid,
+                extra_audit,
+                now,
+            );
+            Err(UNAVAILABLE.into())
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let to = to.trim().to_ascii_uppercase();
+            if !ORDER.contains(&to.as_str()) {
+                return Err(format!("unknown lifecycle state {to:?}: {}", ORDER.join(", ")));
+            }
+            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+            update_terms_tx(&tx, contract_id, ctype, value_cents, now)?;
+            ensure_parties_tx(&tx, contract_id, parties, now)?;
+            update_refs_tx(&tx, contract_id, registration_ref, publication_ref, delivery_ref, archive_ref, now)?;
+            let contract = contract_by_id_conn(&tx, contract_id)?;
+            check_transition_gate(&tx, &contract, &to, draft_exists, hash_valid)?;
+            let from = contract.state.clone();
+            tx.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
+            tx.execute(
+                "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'transition', ?2, ?3)",
+                params![contract_id, format!("{from} → {to}"), now],
+            )
+            .map_err(err)?;
+            if let Some((event, detail)) = extra_audit {
+                tx.execute("INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, ?2, ?3, ?4)", params![contract_id, event, detail, now])
+                    .map_err(err)?;
+            }
+            let updated = contract_by_id_conn(&tx, contract_id)?;
+            tx.commit().map_err(err)?;
+            Ok(updated)
         }
     }
 
@@ -713,6 +839,258 @@ impl Office {
     }
 }
 
+/// An SQLite error with the office meaning spelled out when it is a uniqueness
+/// conflict (the caller says which key it was).
+#[cfg(not(target_arch = "wasm32"))]
+fn unique_aware(e: rusqlite::Error, context: &str) -> String {
+    let msg = err(e);
+    if msg.contains("UNIQUE constraint failed") { format!("{context} already exists") } else { msg }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn contract_by_id_conn(conn: &Connection, id: i64) -> Result<Contract, String> {
+    conn.query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE id = ?1"), params![id], row_contract).map_err(err)
+}
+
+/// Reference first, then internal id (see [`Office::find_contract`]).
+#[cfg(not(target_arch = "wasm32"))]
+fn find_contract_conn(conn: &Connection, key: &str) -> Result<Option<Contract>, String> {
+    let by_ref =
+        conn.query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE ref = ?1"), params![key], row_contract).optional().map_err(err)?;
+    if by_ref.is_some() {
+        return Ok(by_ref);
+    }
+    match key.trim().parse::<i64>() {
+        Ok(id) => conn.query_row(&format!("SELECT {CONTRACT_COLS} FROM contracts WHERE id = ?1"), params![id], row_contract).optional().map_err(err),
+        Err(_) => Ok(None),
+    }
+}
+
+/// Insert one contract (and its parties and audit row) inside `tx`; returns the
+/// new contract id. The caller owns the surrounding (IMMEDIATE) transaction.
+#[cfg(not(target_arch = "wasm32"))]
+fn create_contract_tx(
+    tx: &rusqlite::Transaction<'_>,
+    reference: Option<&str>,
+    ctype: &str,
+    value_cents: Option<i64>,
+    parties: &[(String, String)],
+    now: &str,
+) -> Result<i64, String> {
+    let reference = match reference.map(str::trim).filter(|r| !r.is_empty()) {
+        Some(r) => r.to_string(),
+        None => {
+            // AUTOINCREMENT's high-water mark (sqlite_sequence) is the next id;
+            // MAX(id) covers a database whose sequence row is somehow behind.
+            let seq: Option<i64> =
+                tx.query_row("SELECT seq FROM sqlite_sequence WHERE name = 'contracts'", [], |r| r.get(0)).optional().map_err(err)?;
+            let max_id: i64 = tx.query_row("SELECT COALESCE(MAX(id), 0) FROM contracts", [], |r| r.get(0)).map_err(err)?;
+            format!("C-{:06}", seq.unwrap_or(0).max(max_id) + 1)
+        }
+    };
+    tx.execute(
+        "INSERT INTO contracts(ref, type, state, value_cents, created_at, updated_at) VALUES (?1, ?2, 'DEPOSIT', ?3, ?4, ?4)",
+        params![reference, ctype, value_cents, now],
+    )
+    .map_err(|e| unique_aware(e, &format!("a contract with reference {reference:?}")))?;
+    let id = tx.last_insert_rowid();
+    for (name, role) in parties {
+        tx.execute("INSERT INTO parties(contract_id, name, role) VALUES (?1, ?2, ?3)", params![id, name, role]).map_err(err)?;
+    }
+    tx.execute(
+        "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'created', ?2, ?3)",
+        params![id, format!("contract {reference} deposited"), now],
+    )
+    .map_err(err)?;
+    Ok(id)
+}
+
+/// Record the parties of a contract that has none yet, inside `tx`.
+#[cfg(not(target_arch = "wasm32"))]
+fn ensure_parties_tx(tx: &rusqlite::Transaction<'_>, contract_id: i64, parties: &[(String, String)], now: &str) -> Result<(), String> {
+    if parties.is_empty() {
+        return Ok(());
+    }
+    let count: i64 = tx.query_row("SELECT COUNT(*) FROM parties WHERE contract_id = ?1", params![contract_id], |r| r.get(0)).map_err(err)?;
+    if count > 0 {
+        return Ok(());
+    }
+    for (name, role) in parties {
+        tx.execute("INSERT INTO parties(contract_id, name, role) VALUES (?1, ?2, ?3)", params![contract_id, name, role]).map_err(err)?;
+    }
+    tx.execute(
+        "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'parties', ?2, ?3)",
+        params![contract_id, format!("{} party record(s)", parties.len()), now],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Fill in type / authorized value when given, inside `tx`.
+#[cfg(not(target_arch = "wasm32"))]
+fn update_terms_tx(tx: &rusqlite::Transaction<'_>, contract_id: i64, ctype: &str, value_cents: Option<i64>, now: &str) -> Result<(), String> {
+    if !ctype.trim().is_empty() {
+        tx.execute("UPDATE contracts SET type = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, ctype, now]).map_err(err)?;
+    }
+    if let Some(v) = value_cents {
+        tx.execute("UPDATE contracts SET value_cents = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, v, now]).map_err(err)?;
+    }
+    Ok(())
+}
+
+/// Store the integration refs a later hop gates on, inside `tx`.
+#[cfg(not(target_arch = "wasm32"))]
+fn update_refs_tx(
+    tx: &rusqlite::Transaction<'_>,
+    contract_id: i64,
+    registration_ref: &str,
+    publication_ref: &str,
+    delivery_ref: &str,
+    archive_ref: &str,
+    now: &str,
+) -> Result<(), String> {
+    let set = |column: &str, value: &str| -> Result<(), String> {
+        if value.trim().is_empty() {
+            return Ok(());
+        }
+        tx.execute(&format!("UPDATE contracts SET {column} = ?2, updated_at = ?3 WHERE id = ?1"), params![contract_id, value, now]).map_err(err)?;
+        Ok(())
+    };
+    set("registration_ref", registration_ref)?;
+    set("publication_ref", publication_ref)?;
+    set("delivery_ref", delivery_ref)?;
+    set("archive_ref", archive_ref)
+}
+
+/// The shared identity step of [`Office::approve_tx`] and
+/// [`Office::prepare_approval`], inside the caller's transaction: find-or-create
+/// the contract, apply terms and parties, allocate the attestation number.
+/// Returns the contract id and the allocated number.
+#[cfg(not(target_arch = "wasm32"))]
+fn prepare_in_tx(
+    tx: &rusqlite::Transaction<'_>,
+    reference: Option<&str>,
+    ctype: &str,
+    value_cents: Option<i64>,
+    parties: &[(String, String)],
+    revision: i64,
+    now: &str,
+) -> Result<(i64, String), String> {
+    let contract_id = match reference.map(str::trim).filter(|r| !r.is_empty()) {
+        Some(key) => match find_contract_conn(tx, key)? {
+            Some(c) => c.id,
+            None => create_contract_tx(tx, Some(key), ctype, value_cents, parties, now)?,
+        },
+        None => create_contract_tx(tx, None, ctype, value_cents, parties, now)?,
+    };
+    update_terms_tx(tx, contract_id, ctype, value_cents, now)?;
+    ensure_parties_tx(tx, contract_id, parties, now)?;
+    let year = now.get(..4).unwrap_or("0000");
+    let number = attestation_number_tx(tx, year, revision)?;
+    Ok((contract_id, number))
+}
+
+/// Allocate the next attestation number for `(year, revision)` inside `tx`
+/// (`ATT-2026-0001`, with `-R2`… for a later revision). The counter row is
+/// created and advanced under the caller's IMMEDIATE transaction, so two
+/// sessions can never be handed the same number; the `UNIQUE(number)` column is
+/// the backstop. A rolled-back approval leaves a gap in the sequence — a gap is
+/// harmless, a reused number is not.
+#[cfg(not(target_arch = "wasm32"))]
+fn attestation_number_tx(tx: &rusqlite::Transaction<'_>, year: &str, revision: i64) -> Result<String, String> {
+    tx.execute(
+        "INSERT INTO attestation_counters(year, revision, next) VALUES (?1, ?2, 1) ON CONFLICT(year, revision) DO NOTHING",
+        params![year, revision],
+    )
+    .map_err(err)?;
+    let n: i64 = tx
+        .query_row("SELECT next FROM attestation_counters WHERE year = ?1 AND revision = ?2", params![year, revision], |r| r.get(0))
+        .map_err(err)?;
+    tx.execute("UPDATE attestation_counters SET next = next + 1 WHERE year = ?1 AND revision = ?2", params![year, revision]).map_err(err)?;
+    let rev = if revision > 1 { format!("-R{revision}") } else { String::new() };
+    Ok(format!("ATT-{year}-{n:04}{rev}"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn latest_approval_conn(conn: &Connection, contract_id: i64) -> Result<Option<Approval>, String> {
+    conn.query_row(
+        "SELECT id, contract_id, revision, number, sha256, file_path, signer, approved_at
+         FROM approvals WHERE contract_id = ?1 ORDER BY revision DESC LIMIT 1",
+        params![contract_id],
+        row_approval,
+    )
+    .optional()
+    .map_err(err)
+}
+
+/// The reference gate for a lifecycle target state, read through `conn` (the
+/// connection or the caller's transaction, so uncommitted params are visible).
+/// `draft_exists` says the session holds a draft document; `hash_valid` is the
+/// caller's check that the approved file's bytes still match the stored
+/// fingerprint (`Some(true)` only when a file was hashed and matched).
+#[cfg(not(target_arch = "wasm32"))]
+fn check_transition_gate(conn: &Connection, contract: &Contract, to: &str, draft_exists: bool, hash_valid: Option<bool>) -> Result<(), String> {
+    if !transition_allowed(&contract.state, to) {
+        return Err(format!("invalid transition {} → {to}", contract.state));
+    }
+    let latest = latest_approval_conn(conn, contract.id)?;
+    let refuse = |reason: String| -> Result<(), String> { Err(format!("transition {} → {to} refused: {reason}", contract.state)) };
+    match to {
+        // DEPOSIT → DRAFTED needs a draft; APPROVED/INDEXED → DRAFTED is
+        // the new-revision side hop and needs none.
+        "DRAFTED" if contract.state == "DEPOSIT" && !draft_exists => {
+            return refuse("لا توجد مسوّدة محفوظة".into());
+        }
+        // Only matn.approve (the document gate + freeze) may approve:
+        // the office row follows an existing approval record.
+        "APPROVED" if latest.is_none() => {
+            return refuse("العقد غير معتمد بعد — اعتمد الوثيقة أولًا (matn.approve)".into());
+        }
+        "INDEXED" => {
+            let mut reasons: Vec<String> = Vec::new();
+            if latest.is_none() {
+                reasons.push("يجب اعتماد المسوّدة وتوقيعها قبل الفهرسة".into());
+            }
+            if contract.ctype.trim().is_empty() {
+                reasons.push("نوع العقد غير محدد".into());
+            }
+            if contract.value_cents.is_none() {
+                reasons.push("القيمة المصرحة غير محددة".into());
+            }
+            let party_count: i64 =
+                conn.query_row("SELECT COUNT(*) FROM parties WHERE contract_id = ?1", params![contract.id], |r| r.get(0)).map_err(err)?;
+            if party_count == 0 {
+                reasons.push("الطرف الأول مطلوب للفهرسة".into());
+            }
+            if !reasons.is_empty() {
+                return refuse(reasons.join("؛ "));
+            }
+        }
+        "EXPORTED" => {
+            if latest.is_none() {
+                return refuse("الإصدار غير معتمد — لا يمكن التصدير الرسمي قبل اعتماد الإصدار الحالي".into());
+            }
+            if hash_valid != Some(true) {
+                return refuse("بصمة الملف المعتمد غير مطابقة أو لم تُتحقق منها".into());
+            }
+        }
+        "REGISTERED" if contract.registration_ref.trim().is_empty() => {
+            return refuse("مرجع التسجيل غير مُدخل".into());
+        }
+        "PUBLISHED" if contract.publication_ref.trim().is_empty() => {
+            return refuse("مرجع الشهر العقاري غير مُدخل".into());
+        }
+        "DELIVERED" if contract.delivery_ref.trim().is_empty() => {
+            return refuse("لا يوجد سجل تسليم".into());
+        }
+        "ARCHIVED" if contract.archive_ref.trim().is_empty() => {
+            return refuse("لم تُنشأ حزمة أرشيف".into());
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn row_approval(row: &rusqlite::Row<'_>) -> Result<Approval, rusqlite::Error> {
     Ok(Approval {
@@ -742,5 +1120,145 @@ impl<T> OptionalExt<T> for Result<T, rusqlite::Error> {
             Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
             Err(e) => Err(e),
         }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use super::*;
+
+    fn tmp_db(tag: &str) -> PathBuf {
+        static N: AtomicU32 = AtomicU32::new(0);
+        let n = N.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("matn-office-test-{}-{tag}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        dir.join("office.sqlite3")
+    }
+
+    const NOW: &str = "2026-12-27T10:00:00Z";
+
+    #[test]
+    fn attestation_numbers_are_unique_across_contracts_and_revisions() {
+        let path = tmp_db("numbers");
+        let mut db = Office::open(&path).unwrap();
+        let parties = vec![("أحمد".to_string(), "طرف أول".to_string())];
+        let (_, a1) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 1, "aa", "a.docx", "المكتب", NOW).unwrap();
+        let (_, a2) = db.approve_tx(Some("C-B"), "acte", Some(200), &parties, 1, "bb", "b.docx", "المكتب", NOW).unwrap();
+        let (_, a1r2) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 2, "cc", "a2.docx", "المكتب", NOW).unwrap();
+        assert_eq!(a1.number, "ATT-2026-0001");
+        assert_eq!(a2.number, "ATT-2026-0002");
+        assert_eq!(a1r2.number, "ATT-2026-0001-R2");
+        // A hand-made duplicate number is refused by the UNIQUE column, loudly.
+        let dup = db.record_approval(a1.contract_id, 9, "ATT-2026-0001", "dd", "d.docx", "المكتب", NOW);
+        assert!(dup.unwrap_err().contains("already exists"), "duplicate attestation number must be refused");
+    }
+
+    #[test]
+    fn approve_tx_rolls_back_on_duplicate_revision() {
+        let path = tmp_db("atomic");
+        let mut db = Office::open(&path).unwrap();
+        let parties = vec![("أحمد".to_string(), String::new())];
+        let (contract, _) = db.approve_tx(Some("C-A"), "acte", Some(100), &parties, 1, "aa", "a.docx", "المكتب", NOW).unwrap();
+        let again = db.approve_tx(Some("C-A"), "acte", Some(999), &parties, 1, "zz", "z.docx", "المكتب", NOW);
+        assert!(again.unwrap_err().contains("already exists"));
+        assert_eq!(db.approvals(contract.id).unwrap().len(), 1, "the failed approval must not be recorded");
+        assert_eq!(db.parties(contract.id).unwrap().len(), 1, "parties must not be duplicated by the failed attempt");
+        let after = db.find_contract("C-A").unwrap().unwrap();
+        assert_eq!(after.value_cents, Some(100), "terms from the refused attempt must roll back");
+        assert_eq!(after.state, "APPROVED");
+    }
+
+    #[test]
+    fn find_contract_prefers_reference_over_numeric_id() {
+        let path = tmp_db("find");
+        let mut db = Office::open(&path).unwrap();
+        let first = db.create_contract(None, "", None, &[], NOW).unwrap();
+        let second = db.create_contract(Some("1"), "", None, &[], NOW).unwrap();
+        assert_eq!(second.reference, "1");
+        let by_key = db.find_contract("1").unwrap().unwrap();
+        assert_eq!(by_key.id, second.id, "reference \"1\" must not be shadowed by contract id 1");
+        assert_eq!(db.find_contract(&first.reference.to_string()).unwrap().unwrap().id, first.id);
+        assert_eq!(db.find_contract(&second.id.to_string()).unwrap().unwrap().id, second.id, "id lookup still works");
+    }
+
+    #[test]
+    fn transition_tx_refused_leaves_row_unchanged() {
+        let path = tmp_db("transition");
+        let mut db = Office::open(&path).unwrap();
+        let contract = db.create_contract(Some("C-T"), "", None, &[], NOW).unwrap();
+        let parties = vec![("أحمد".to_string(), String::new())];
+        // DEPOSIT → DRAFTED without a saved draft is refused at the gate, after
+        // the params were applied inside the transaction — so this asserts the
+        // rollback below actually has something to roll back.
+        let refused = db.transition_tx(contract.id, "acte", Some(500), &parties, "", "", "", "", "DRAFTED", false, None, None, NOW);
+        assert!(refused.unwrap_err().contains("refused"), "DRAFTED without a draft must be refused");
+        let after = db.find_contract("C-T").unwrap().unwrap();
+        assert_eq!(after.state, "DEPOSIT");
+        assert_eq!(after.ctype, "");
+        assert_eq!(after.value_cents, None);
+        assert!(db.parties(contract.id).unwrap().is_empty(), "parties from a refused transition must roll back");
+    }
+
+    #[test]
+    fn migration_v1_to_v2_preserves_approvals_and_backfills_counter() {
+        let path = tmp_db("migrate");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE contracts (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     ref TEXT NOT NULL UNIQUE,
+                     type TEXT NOT NULL DEFAULT '',
+                     state TEXT NOT NULL DEFAULT 'DEPOSIT',
+                     value_cents INTEGER,
+                     registration_ref TEXT NOT NULL DEFAULT '',
+                     publication_ref TEXT NOT NULL DEFAULT '',
+                     delivery_ref TEXT NOT NULL DEFAULT '',
+                     archive_ref TEXT NOT NULL DEFAULT '',
+                     created_at TEXT NOT NULL,
+                     updated_at TEXT NOT NULL
+                 );
+                 CREATE TABLE parties (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     contract_id INTEGER NOT NULL REFERENCES contracts(id),
+                     name TEXT NOT NULL,
+                     role TEXT NOT NULL DEFAULT ''
+                 );
+                 CREATE TABLE approvals (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     contract_id INTEGER NOT NULL REFERENCES contracts(id),
+                     revision INTEGER NOT NULL,
+                     number TEXT NOT NULL,
+                     sha256 TEXT NOT NULL,
+                     file_path TEXT NOT NULL DEFAULT '',
+                     signer TEXT NOT NULL DEFAULT '',
+                     approved_at TEXT NOT NULL,
+                     UNIQUE(contract_id, revision)
+                 );
+                 CREATE TABLE audit (
+                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                     contract_id INTEGER,
+                     event TEXT NOT NULL,
+                     detail TEXT NOT NULL DEFAULT '',
+                     at TEXT NOT NULL
+                 );
+                 PRAGMA user_version = 1;
+                 INSERT INTO contracts(ref, state, created_at, updated_at) VALUES ('C-OLD', 'APPROVED', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z');
+                 INSERT INTO approvals(contract_id, revision, number, sha256, approved_at)
+                     VALUES (1, 1, 'ATT-2026-0001', 'aa', '2026-01-05T00:00:00Z');",
+            )
+            .unwrap();
+        }
+        let mut db = Office::open(&path).unwrap();
+        let version: i64 = db.conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 2);
+        let old = db.find_contract("C-OLD").unwrap().unwrap();
+        assert_eq!(db.approvals(old.id).unwrap().len(), 1, "the v1 approval survives migration");
+        let (_, next) = db.approve_tx(Some("C-NEW"), "acte", Some(1), &[], 1, "bb", "b.docx", "المكتب", NOW).unwrap();
+        assert_eq!(next.number, "ATT-2026-0002", "the counter is backfilled past the migrated approval");
     }
 }

@@ -382,7 +382,7 @@ impl<'e> Breaker<'e> {
         let (beside, (left, right_edge, narrowed)) = loop {
             let beside = !self.row_rest.is_empty() && self.lines.len() > self.row_first;
             let span = self.next_span(pl);
-            if !(self.carry.is_some_and(|c| c >= span.1 - 0.01) && !self.row_rest.is_empty()) {
+            if !self.carry.is_some_and(|c| c >= span.1 - 0.01) || self.row_rest.is_empty() {
                 break (beside, span);
             }
         };

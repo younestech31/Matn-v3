@@ -3,6 +3,14 @@
 Status: accepted (phase 2 closing). Extends `0001-matn-live-session-binding.md`;
 where the two disagree, this one wins (source of truth, fingerprint, gate).
 
+**Authority note (YOU-210):** §3's reading of approval state from the
+`matn.state` DOCX property and §4's in-document property list are superseded
+by `0004-office-database-is-approval-authority.md` — the office database is
+the sole approval authority and the DOCX carries only a locator
+(`matn.contract_id` + `matn.revision`). The fingerprint mechanics, the
+approval gate, the recoverable approval protocol and the Session-freeze
+shape below otherwise stand.
+
 ## Context
 
 Slice 1 bound Matn variables to content controls and tafqit to a one-shot text

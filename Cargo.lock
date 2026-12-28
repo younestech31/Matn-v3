@@ -5993,9 +5993,9 @@ dependencies = [
 
 [[package]]
 name = "parlance"
-version = "0.1.2"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d4dcf6494b3c3efb17296ea83ed6b0040d857785b2806e66d61ef3f73f5e03ef"
+checksum = "73072a9470554c8e794778acece2312661218aaabb635600957d952cf01c716e"
 
 [[package]]
 name = "pdf-writer"
@@ -9258,6 +9258,7 @@ dependencies = [
  "rustix 1.1.7",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "thiserror 2.0.24",
  "winapi-util",
  "winsafe",
@@ -9332,6 +9333,7 @@ dependencies = [
 name = "wordcraft-layout"
 version = "0.22.0"
 dependencies = [
+ "chrono",
  "craft-metafile",
  "craft-proof",
  "image",

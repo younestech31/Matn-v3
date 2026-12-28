@@ -25,7 +25,9 @@ impl Default for Runtime {
     fn default() -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate),
+            // Matn build: the upstream update channel stays off by default (see
+            // `matn_updates_off`); the startup check is likewise off.
+            updater: Updater::new(&crate::UPDATE_APP, env!("CARGO_PKG_VERSION")).with_translator(translate).with_source(matn_updates_off()),
             #[cfg(not(target_arch = "wasm32"))]
             startup_check: false,
             #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -89,6 +91,17 @@ impl WordApp {
     pub fn start_pending_update(&mut self) {
         self.updates_rt.updater.start_pending_update();
     }
+}
+
+/// The Matn build's update source: none. This fork does not report to (or take
+/// releases from) the upstream WordCraft feed — a Matn installation is updated
+/// by replacing the Matn build, so the default updater would otherwise phone
+/// home to storytold/wordcraft and offer upstream builds. The settings toggles
+/// that substitute their own sources are unchanged.
+#[cfg(not(target_arch = "wasm32"))]
+fn matn_updates_off() -> craft::update::updater::CheckSource {
+    let why = tl!("Updates are off in this Matn build: install a newer Matn release from your office administrator.").to_string();
+    std::sync::Arc::new(move || Err(why.clone().into()))
 }
 
 /// A check for updates that never finds one and gives the reason as its error, which Help ▸ Check

@@ -48,14 +48,54 @@ pub fn enforced(doc: &Document) -> bool {
     doc.settings.protection.is_some()
 }
 
-/// Is this a Matn-approved (frozen) document? The approval state is the
-/// document-linked `matn.state` custom property the Matn office layer writes at
-/// `matn.approve` (ADR-0002 §3). While approved, [`check_before`] refuses every
-/// mutating command except the internally authorized `matn.newVersion` — on every
-/// entry point (ribbon, CLI, MCP, control channel), because they all dispatch
-/// through [`crate::Session::run`].
-pub(crate) fn is_approved(doc: &Document) -> bool {
-    doc.custom_prop("matn.state") == Some("approved")
+/// The office locator a Matn document carries in its custom properties: the
+/// contract reference and revision naming one office row — an approval, or a
+/// draft revision awaiting one. It is an opaque *name* for that row, never
+/// evidence by itself (YOU-210, ADR-0004): every fact about the contract —
+/// state, signer, attestation number, fingerprint — lives only in the office
+/// database.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MatnLocator {
+    pub contract: String,
+    pub revision: i64,
+}
+
+/// The office database's verdict on a session document's Matn freeze, resolved
+/// by `crate::cmd::matn::freeze_verdict` and cached on the session. The office
+/// record is the only authority: no DOCX property, alone or edited, freezes or
+/// unfreezes anything (ADR-0004, superseding ADR-0002 §3's property reading).
+/// While frozen, [`check_before`] and the `Session::run` gate refuse every
+/// mutating command except the internally authorized `matn.newVersion` — on
+/// every entry point (ribbon, CLI, MCP, control channel), because they all
+/// dispatch through [`crate::Session::run`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MatnFreeze {
+    /// No office locator in the document: an ordinary document.
+    NotMatn,
+    /// The office knows the contract; this revision has no approval (a draft).
+    Draft,
+    /// The office holds an approval for this revision: frozen.
+    Approved,
+    /// A locator is present but the office could not be consulted (no database
+    /// path resolvable, database unreadable or outside the automation roots,
+    /// unknown contract): fail closed — frozen — until the database is located
+    /// by the `office` param, `MATN_OFFICE_PATH`, or beside the document.
+    Unknown(String),
+}
+
+impl MatnFreeze {
+    pub(crate) fn frozen(&self) -> bool {
+        matches!(self, Self::Approved | Self::Unknown(_))
+    }
+}
+
+/// One cached verdict: the locator it was resolved for and the database that
+/// decided it (`None` when no database path could be resolved at all).
+#[derive(Clone, Debug)]
+pub(crate) struct MatnCacheEntry {
+    pub locator: Option<MatnLocator>,
+    pub db: Option<std::path::PathBuf>,
+    pub verdict: MatnFreeze,
 }
 
 /// Is the document's editing restricted? The formatting-only protection stores the mode "none"
@@ -285,7 +325,7 @@ pub(crate) fn check_user_name(s: &Session) -> Result<(), CmdError> {
 /// document has one. (`file.versions` is a pure command, so `check_before` doesn't see it; the
 /// command checks this itself — see [`check_version_restore`].)
 pub(crate) fn check_version_restore(s: &Session) -> Result<(), CmdError> {
-    if is_approved(&s.doc) {
+    if s.matn_freeze(None).frozen() {
         return Err(CmdError::Disabled("file.versions: the document is approved (frozen): use matn.newVersion to start a new revision".into()));
     }
     if enforced(&s.doc) {
@@ -319,7 +359,7 @@ impl Facts {
 pub(crate) fn greyed_out(s: &Session, id: &str, facts: impl FnOnce() -> Facts) -> Option<&'static str> {
     // An approved document greys every mutating command except matn.newVersion,
     // undo/redo and Stop Protection included (the Session invariant, ADR-0002 §3).
-    if is_approved(&s.doc) {
+    if s.matn_freeze(None).frozen() {
         return (id != "matn.newVersion").then_some("the document is approved (frozen)");
     }
     let mode = s.doc.settings.protection.as_deref()?;
@@ -368,7 +408,7 @@ pub(crate) fn check_before(s: &Session, id: &str, params: &Value) -> Result<bool
     // never touches the approved original. This precedes `always_allowed` and does
     // not depend on the protection mode being present. Pure reads, saving and the
     // Matn office commands are not mutating specs and never reach this check.
-    if is_approved(&s.doc) && id != "matn.newVersion" {
+    if s.matn_freeze(None).frozen() && id != "matn.newVersion" {
         return Err(CmdError::Disabled(format!("{id}: the document is approved (frozen): use matn.newVersion to start a new revision")));
     }
     let Some(mode) = s.doc.settings.protection.as_deref() else { return Ok(false) };

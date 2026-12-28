@@ -12,8 +12,13 @@ carry `${name}` tokens, some split across several runs, plus a `${block}` ...
 * `${block}` ... `${/block}` becomes one block-level Rich Text content control
   wrapping the paragraphs between the markers (the titre/clause paragraphs
   keep their own tagged controls inside it);
-* everything else in the package is preserved byte-for-byte, and only
-  `word/document.xml` changes. The original file is never modified.
+* the same conversion runs on every `word/header*.xml` / `word/footer*.xml`
+  / `word/footnotes.xml` / `word/endnotes.xml` part, so tokens in headers,
+  footers, footnotes and endnotes become controls too (the `${block}`
+  wrapper exists only in the document part);
+* everything else in the package is preserved byte-for-byte. A variable used
+  with different kinds in different parts aborts the conversion instead of
+  silently picking one. The original file is never modified.
 
 The result is a new `.docx` plus a JSON manifest (the transformation record):
 original/converted fingerprints, the per-variable table the office flow reads
@@ -463,30 +468,60 @@ def main(argv: list[str]) -> int:
 
     zin = zipfile.ZipFile(io.BytesIO(original_bytes))
     infos = zin.infolist()
+    names = zin.namelist()
     doc_name = "word/document.xml"
-    if doc_name not in zin.namelist():
+    if doc_name not in names:
         raise ConversionError("no word/document.xml in the package")
-    doc_bytes = zin.read(doc_name)
+    # The document part first, then every header/footer/footnote/endnote
+    # part: a token in any of them becomes a control exactly like a body
+    # token (the office flow reads controls in every story). Any other part
+    # (styles, comments...) is preserved byte-for-byte and never inventoried.
+    part_names = [doc_name] + sorted(
+        n for n in names if re.fullmatch(r"word/(header|footer|footnotes|endnotes)\d*\.xml", n)
+    )
 
-    ns_by_prefix: dict[str, str] = {}
-    for _, (prefix, uri) in ET.iterparse(io.BytesIO(doc_bytes), events=("start-ns",)):
-        if prefix and prefix != "xml":
-            ns_by_prefix[prefix] = uri
-    for prefix, uri in ns_by_prefix.items():
-        ET.register_namespace(prefix, uri)
-    root = ET.fromstring(doc_bytes)
-
-    conv = Converter(root, ns_by_prefix)
-    inventory = conv.inventory()
-    conv.wrap_blocks()
-    conv.convert_all_paragraphs()
-    conv.verify()
-    new_doc = serialize(root, ns_by_prefix)
+    new_parts: dict[str, bytes] = {}
+    inventory: list[dict] = []
+    variables: dict[str, dict] = {}
+    structures: list[dict] = []
+    for part_name in part_names:
+        part_bytes = zin.read(part_name)
+        ns_by_prefix: dict[str, str] = {}
+        for _, (prefix, uri) in ET.iterparse(io.BytesIO(part_bytes), events=("start-ns",)):
+            if prefix and prefix != "xml":
+                ns_by_prefix[prefix] = uri
+        for prefix, uri in ns_by_prefix.items():
+            ET.register_namespace(prefix, uri)
+        root = ET.fromstring(part_bytes)
+        conv = Converter(root, ns_by_prefix)
+        part_inventory = conv.inventory()
+        for entry in part_inventory:
+            entry["part"] = part_name
+        inventory.extend(part_inventory)
+        if part_name == doc_name:
+            conv.wrap_blocks()
+        conv.convert_all_paragraphs()
+        conv.verify()
+        new_parts[part_name] = serialize(root, ns_by_prefix)
+        structures.extend(conv.structures)
+        for name, var in conv.variables.items():
+            existing = variables.get(name)
+            if existing is None:
+                variables[name] = var
+            elif existing["kind"] != var["kind"]:
+                raise ConversionError(
+                    f"variable {name!r} has conflicting kinds across parts "
+                    f"({existing['kind']!r} vs {var['kind']!r} in {part_name}); convert manually"
+                )
+            else:
+                existing["occurrences"] += var["occurrences"]
 
     out_buf = io.BytesIO()
     with zipfile.ZipFile(out_buf, "w") as zout:
         for info in infos:
-            data = new_doc if info.filename == doc_name else zin.read(info.filename)
+            data = new_parts.get(info.filename)
+            if data is None:
+                data = zin.read(info.filename)
             zout.writestr(copy.copy(info), data)
     converted_bytes = out_buf.getvalue()
 
@@ -495,9 +530,9 @@ def main(argv: list[str]) -> int:
     # right-to-left paragraph rewriting recorded them in.
     ordered_variables: dict[str, dict] = {}
     for tok in inventory:
-        if tok["name"] in conv.variables and tok["name"] not in ordered_variables:
-            ordered_variables[tok["name"]] = conv.variables[tok["name"]]
-    for name, var in conv.variables.items():
+        if tok["name"] in variables and tok["name"] not in ordered_variables:
+            ordered_variables[tok["name"]] = variables[tok["name"]]
+    for name, var in variables.items():
         ordered_variables.setdefault(name, var)
     manifest = {
         "schemaVersion": 1,
@@ -516,12 +551,12 @@ def main(argv: list[str]) -> int:
         },
         "converter": {"script": "tools/matn/convert_template.py", "produces": "plain-text content controls + block Rich Text control"},
         "variables": list(ordered_variables.values()),
-        "structures": conv.structures,
+        "structures": structures,
         "tokenInventory": inventory,
         "transformations": [
             "each ${name} data token -> plain-text content control (tag=name, showingPlcHdr, placeholder text = the token)",
-            "${block}...${/block} -> one block-level Rich Text content control (tag=block) around the inner paragraphs",
-            "all other package parts preserved byte-for-byte; only word/document.xml rewritten",
+            "${block}...${/block} -> one block-level Rich Text content control (tag=block) around the inner paragraphs (document part only)",
+            "header/footer/footnote/endnote parts converted the same way; all other package parts preserved byte-for-byte",
         ],
     }
     with open(args.output, "wb") as fh:
@@ -530,9 +565,9 @@ def main(argv: list[str]) -> int:
         json.dump(manifest, fh, ensure_ascii=False, indent=2)
         fh.write("\n")
     print(
-        f"{key}: {len(inventory)} tokens inventoried, {len(conv.variables)} variables, "
-        f"{sum(v['occurrences'] for v in conv.variables.values())} data controls, "
-        f"{len(conv.structures)} block structure(s)\n"
+        f"{key}: {len(inventory)} tokens inventoried, {len(variables)} variables, "
+        f"{sum(v['occurrences'] for v in variables.values())} data controls, "
+        f"{len(structures)} block structure(s)\n"
         f"  original  sha256 {original_sha} ({len(original_bytes)} bytes, untouched)\n"
         f"  converted sha256 {manifest['converted']['sha256']} ({len(converted_bytes)} bytes)"
     )

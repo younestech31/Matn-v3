@@ -217,31 +217,17 @@ pub struct Ymd {
     pub day: u32,
 }
 
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        2 => {
-            if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
-                29
-            } else {
-                28
-            }
-        }
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
+/// Whether `(year, month, day)` is a real Gregorian date (chrono, per AGENTS.md
+/// rule 12 — no hand-rolled calendar code).
+fn valid_ymd(year: i32, month: u32, day: u32) -> bool {
+    (1..=9999).contains(&year) && chrono::NaiveDate::from_ymd_opt(year, month, day).is_some()
 }
 
 fn parse_three(parts: &[&str], order: (usize, usize, usize)) -> Option<Ymd> {
     let nums: Option<Vec<i64>> = parts.iter().map(|p| if all_digits(p) { p.parse().ok() } else { None }).collect();
     let nums = nums?;
     let candidate = Ymd { year: nums[order.0] as i32, month: nums[order.1] as u32, day: nums[order.2] as u32 };
-    let valid = (1..=9999).contains(&candidate.year)
-        && (1..=12).contains(&candidate.month)
-        && candidate.day >= 1
-        && candidate.day <= days_in_month(candidate.year, candidate.month)
-        && nums[order.0] <= 9999
-        && nums[order.1] <= 12
-        && nums[order.2] <= 31;
+    let valid = valid_ymd(candidate.year, candidate.month, candidate.day) && nums[order.0] <= 9999 && nums[order.1] <= 12 && nums[order.2] <= 31;
     if valid { Some(candidate) } else { None }
 }
 
@@ -254,10 +240,10 @@ pub fn parse_date(raw: &str) -> Result<Ymd, String> {
     let text: String = if chars.len() > 10 && (chars[10] == 'T' || chars[10] == ' ') { chars[..10].iter().collect() } else { compact };
     if text.contains('-') {
         let parts: Vec<&str> = text.split('-').collect();
-        if parts.len() == 3 {
-            if let Some(d) = parse_three(&parts, (0, 1, 2)) {
-                return Ok(d);
-            }
+        if parts.len() == 3
+            && let Some(d) = parse_three(&parts, (0, 1, 2))
+        {
+            return Ok(d);
         }
         return Err(BAD_DATE.to_string());
     }

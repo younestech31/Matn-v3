@@ -33,6 +33,8 @@ serde_json = { workspace = true, features = ["unbounded_depth"] }
 thiserror = { workspace = true }
 log = { workspace = true }
 chrono = { workspace = true }
+# SHA-256 for the Matn approval fingerprint (no hand-rolled digest code).
+sha2 = { workspace = true }
 regex = { workspace = true }
 regex-automata = { workspace = true }
 image = { workspace = true }

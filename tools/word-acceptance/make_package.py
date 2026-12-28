@@ -228,7 +228,7 @@ CREATE TABLE approvals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     contract_id INTEGER NOT NULL REFERENCES contracts(id),
     revision INTEGER NOT NULL,
-    number TEXT NOT NULL,
+    number TEXT NOT NULL UNIQUE,
     sha256 TEXT NOT NULL,
     file_path TEXT NOT NULL DEFAULT '',
     signer TEXT NOT NULL DEFAULT '',
@@ -242,6 +242,12 @@ CREATE TABLE audit (
     detail TEXT NOT NULL DEFAULT '',
     at TEXT NOT NULL
 );
+CREATE TABLE attestation_counters (
+    year TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    next INTEGER NOT NULL,
+    PRIMARY KEY(year, revision)
+);
 """
 
 
@@ -249,7 +255,7 @@ def build_db(sha256):
     OUT_DB.unlink(missing_ok=True)
     conn = sqlite3.connect(OUT_DB)
     conn.executescript(SCHEMA)
-    conn.execute("PRAGMA user_version = 1")
+    conn.execute("PRAGMA user_version = 2")
     conn.execute(
         "INSERT INTO contracts(ref, type, state, value_cents, created_at, updated_at) VALUES (?, 'acte', 'APPROVED', ?, ?, ?)",
         (CONTRACT_REF, 120000000, APPROVED_AT, APPROVED_AT),
@@ -262,6 +268,11 @@ def build_db(sha256):
     conn.execute(
         "INSERT INTO approvals(contract_id, revision, number, sha256, file_path, signer, approved_at) VALUES (?, 1, ?, ?, ?, ?, ?)",
         (cid, ATTESTATION, sha256, "acte-approved.docx", SIGNER, APPROVED_AT),
+    )
+    # Schema v2 attestation counter, past the ATT-2026-0001 row above.
+    conn.execute(
+        "INSERT INTO attestation_counters(year, revision, next) VALUES (?, 1, 2)",
+        (APPROVED_AT[:4],),
     )
     conn.executemany(
         "INSERT INTO audit(contract_id, event, detail, at) VALUES (?, ?, ?, ?)",

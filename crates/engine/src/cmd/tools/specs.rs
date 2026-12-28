@@ -88,7 +88,10 @@ pub fn specs() -> Vec<CommandSpec> {
                 let version = s.versions.get(i).cloned().ok_or_else(|| CmdError::Params("no such version".into()))?;
                 // The restore replaces the whole document, including the content the protection
                 // kept read-only, so the protection is stopped first (with its password, when it
-                // has one) — a restore must not go around it.
+                // has one) — a restore must not go around it. The Matn approval freeze is
+                // guarded the same way: this command is pure, so the mutating-command freeze
+                // cannot see the replacement.
+                crate::cmd::file::refuse_if_approved(s, "file.versions")?;
                 crate::cmd::protect::check_version_restore(s)?;
                 Some(version)
             } else {

@@ -42,6 +42,25 @@ Hard rules for this repository (these win over the inherited upstream text below
   8. Official templates never change without a documented conversion record
      (new file + manifest; see `docs/reverse-engineering/template-migration.md`).
   9. The product platform is Windows desktop only.
+  10. The office sidecar is a file like any other: every open is confined to the
+     automation roots (`file_access::check_read`/`check_write`) before SQLite
+     touches it — the `office` param and `MATN_OFFICE_PATH` are not exemptions.
+  11. Approval identity is allocated transactionally: the contract, terms,
+     parties and attestation number commit in one IMMEDIATE transaction
+     (`Office::prepare_approval`); attestation numbers are UNIQUE and never
+     derived from a COUNT(*) read. Lifecycle params + gate commit in one
+     transaction too (`Office::transition_tx`) — a refused transition mutates
+     nothing.
+  12. Money is exact hundredths end to end: `matn.setAmount` parses decimal
+     text exactly, and the f64 field path refuses values that are not a whole
+     number of hundredths instead of rounding them into different words.
+  13. `matn.verify` hashes only the stored file (`source: "file"`); it never
+     substitutes the in-memory document. The office SQLite database is the
+     sole approval authority (ADR-0004): the DOCX carries only the
+     `matn.contract_id` + `matn.revision` locator, and the Session freeze
+     resolves against the database — a missing/mismatched database fails
+     closed (`matn.status` reports `locked` + `officeError`). No DOCX
+     property (`matn.state` included) freezes or unfreezes anything.
 
 Everything below the marker is the inherited WordCraft agent charter; it still
 applies except where this section or a "Matn-v3 bootstrap" note says otherwise

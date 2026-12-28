@@ -303,6 +303,8 @@ impl Session {
             // Keyed by document id and revision, so one cache serves every document.
             protect_facts: _,
             format_state: _,
+            // Keyed by the document's office locator, so one cache serves every document.
+            matn_freeze_cache: _,
             text_box_anchor_reads: _,
             text_box_anchor_epoch: _,
             // The input method talks to the window, whichever document it shows; the IME
