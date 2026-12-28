@@ -1637,7 +1637,10 @@ mod tests {
         // Reopened R1: still approved, still verifies, lifecycle gates advance.
         let doc = crate::io::open_bytes("contract.docx", &r1_bytes).expect("reopen R1");
         let mut s1 = Session::new(doc);
-        assert_eq!(run(&mut s1, "matn.status", json!({}))["state"], "approved");
+        // YOU-210: a bare reopened file names no office database and fails
+        // closed; naming the office resolves the R1 approval from its record.
+        assert_eq!(run(&mut s1, "matn.status", json!({}))["state"], "locked");
+        assert_eq!(run(&mut s1, "matn.status", json!({"office": office}))["state"], "approved");
         assert_eq!(run(&mut s1, "matn.verify", json!({"office": office, "path": docx}))["valid"], true);
         let t = run(&mut s1, "matn.transition", json!({"office": office, "contractId": ap["contractId"], "to": "INDEXED"}));
         assert_eq!(t["state"], "INDEXED");
