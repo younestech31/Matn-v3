@@ -20,7 +20,10 @@ version = "0.22.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
-repository = "https://github.com/storytold/wordcraft"
+# The project this tree is: the Matn fork, not upstream WordCraft. `cargo metadata`,
+# SBOMs, `cargo deny` and crash reports take this field, so pointing it at upstream
+# (docs/ORIGIN.md keeps the pinned source) names the wrong product everywhere.
+repository = "https://github.com/younestech31/Matn-v3"
 
 [workspace.dependencies]
 # internal

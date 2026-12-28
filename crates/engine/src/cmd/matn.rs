@@ -364,6 +364,14 @@ fn field_source(instr: &str) -> &str {
 
 /// What a tafqit field with this source shows, through the linguistic core the
 /// native evaluator uses; `None` when the source is not a valid value of its kind.
+///
+/// The evaluator is floating point (Word table formulas are), so this accepts what
+/// `references.updateFields` would accept. For money and area it is *not* the
+/// authority on which words a source names: above about 9 × 10¹³ dinars the f64
+/// holds the value a cent or two off, and `matn.setAmount` — which parses the
+/// decimal exactly — would then write words this computation cannot reproduce.
+/// [`tafqit_display_exact`] is the same words on the exact cents, and the approval
+/// gate accepts either (see `approve_gate`).
 fn tafqit_display(kind: &str, genitive: bool, source: &str) -> Option<String> {
     let value: f64 = source.trim().parse().ok()?;
     match kind {
@@ -376,11 +384,50 @@ fn tafqit_display(kind: &str, genitive: bool, source: &str) -> Option<String> {
     }
 }
 
+/// What a tafqit field with this source shows when the source is parsed **exactly**
+/// — the same parsing `matn.setAmount` writes with (`letters`), so a value the
+/// command set always reads back as the words it wrote.
+///
+/// Only money and area need it: count, year and date sources are integers below
+/// 2⁵³, which an f64 holds exactly. `None` when the reference parser refuses the
+/// literal — a third decimal place, a negative amount, an unreadable string —
+/// taking the same separators and digit forms `matn.setAmount` takes.
+fn tafqit_display_exact(kind: &str, genitive: bool, source: &str) -> Option<String> {
+    let case = if genitive { letters::Case::Gen } else { letters::Case::Nom };
+    match kind {
+        "amount" => {
+            let cents = letters::parse_amount_cents(source).ok()?;
+            Some(letters::amount_words_cents(cents, letters::DEFAULT_CURRENCY, case, true))
+        }
+        "area" => {
+            let cents = letters::parse_amount_cents_area(source).ok()?;
+            Some(letters::area_words_cents(cents, case, true))
+        }
+        _ => None,
+    }
+}
+
+/// Every wording a tafqit field with this source may legitimately show: the native
+/// evaluator's (f64) result and, for money and area, the exact-cents one.
+fn tafqit_wordings(kind: &str, genitive: bool, source: &str) -> Vec<String> {
+    let mut wordings: Vec<String> = Vec::new();
+    if let Some(words) = tafqit_display(kind, genitive, source) {
+        wordings.push(words);
+    }
+    if let Some(words) = tafqit_display_exact(kind, genitive, source) {
+        wordings.push(words);
+    }
+    wordings
+}
+
 /// Whether a control content field is a valid tafqit field of exactly `kind`
 /// (and case): right switch, and a source value the wording core accepts.
 fn tafqit_field_valid(instr: &str, kind: &str, genitive: bool) -> bool {
     let Some((_, fmt)) = switch_for(kind, genitive) else { return false };
-    wordcraft_layout::fields::format_switch(instr) == Some(fmt) && tafqit_display(kind, genitive, field_source(instr)).is_some()
+    if wordcraft_layout::fields::format_switch(instr) != Some(fmt) {
+        return false;
+    }
+    !tafqit_wordings(kind, genitive, field_source(instr)).is_empty()
 }
 
 fn value_to_raw(v: &Value) -> Result<String, CmdError> {
@@ -765,15 +812,20 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
                     // The field's **cached result** must be the words its source
                     // computes now — a stale or hand-edited display must not freeze
                     // under a valid-looking source (the source alone is what a
-                    // Word field update would rewrite, after approval).
+                    // Word field update would rewrite, after approval). Either
+                    // wording counts: the evaluator's f64 result (what
+                    // `references.updateFields` writes) and, for money and area,
+                    // the exact-cents result `matn.setAmount` writes — for very
+                    // large amounts those differ by a cent, and both are honest
+                    // readings of the same source.
                     let field_ok = |r: &ControlRange| {
-                        control_field(&s.doc, r).is_some_and(|(instr, result)| {
-                            tafqit_field_valid(&instr, &var.kind, var.genitive)
-                                && matches!(
-                                    tafqit_display(&var.kind, var.genitive, field_source(&instr)),
-                                    Some(expected) if result.trim() == expected.trim()
-                                )
-                        })
+                        let Some((instr, result)) = control_field(&s.doc, r) else { return false };
+                        if !tafqit_field_valid(&instr, &var.kind, var.genitive) {
+                            return false;
+                        }
+                        let source = field_source(&instr);
+                        let shown = result.trim();
+                        tafqit_wordings(&var.kind, var.genitive, source).iter().any(|expected| expected.trim() == shown)
                     };
                     let valid = occ.iter().all(|r| field_ok(r));
                     if !valid {
@@ -866,8 +918,14 @@ fn approve_finish(
 
     // Promote the pending bytes to the final path atomically (safe_save). If
     // that fails, compensate by deleting the approval record — no record may
-    // stand without its file — and say where the approved bytes are.
-    if let Err(e) = crate::io::write_file(&target.to_string_lossy(), &bytes) {
+    // stand without its file — and say where the approved bytes are. The write
+    // is idempotent (same bytes, atomic replace), so it is retried once: the
+    // realistic failure on Windows is a transient one — a scanner or the search
+    // indexer holding the target for a moment, or the file being open — and
+    // spending that retry here is cheaper than the compensation below.
+    let promote = || crate::io::write_file(&target.to_string_lossy(), &bytes);
+    let promoted = promote().or_else(|_| promote());
+    if let Err(e) = promoted {
         return match db.delete_approval(contract.id, revision, now) {
             Ok(()) => Err(CmdError::Failed(format!(
                 "matn.approve: the final file {} could not be written ({e}); the approval record was rolled back. The pending file at {} holds the approved bytes",
@@ -934,6 +992,20 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
             "matn.approve: `path` (or a document file already open) is required: the fingerprint is recorded over the final saved bytes".into(),
         ));
     };
+    // Refuse to write over a file this session did not open: a mistyped `path`
+    // would otherwise destroy an unrelated document, and its replacement bytes
+    // would become the approved record. `matn.newVersion` refuses any existing
+    // target for the same reason; here the session's own file is the one
+    // legitimate overwrite (approving a draft opened from its path, which the
+    // promotion below rewrites with the frozen bytes). A directory at the path
+    // is not a file (`file_stamp` is `None`): it reaches the write and fails
+    // there, as the recovery tests expect.
+    if crate::io::file_stamp(&target).is_some() && s.path.as_deref() != Some(target.as_path()) {
+        return Err(CmdError::Params(format!(
+            "matn.approve: {} already exists and is not this session's document — refusing to overwrite it (open that file and approve it, or choose a new `path`)",
+            target.display()
+        )));
+    }
 
     // The office identity first, in ONE transaction: the contract (found or
     // created), its terms and parties, and the attestation number are committed
@@ -1771,6 +1843,28 @@ mod tests {
         assert_eq!(run(&mut s1, "matn.verify", json!({"office": office}))["valid"], true);
     }
 
+    /// A `path` that already holds someone else's file is never overwritten: the
+    /// approved bytes would replace an unrelated document and become the record.
+    #[test]
+    fn approve_refuses_to_overwrite_a_file_it_did_not_open() {
+        let dir = tmp_dir("approve-overwrite");
+        let office = dir.join("office.sqlite3");
+        let occupied = dir.join("another-contract.docx");
+        std::fs::write(&occupied, b"another contract").unwrap();
+        let mut s = filled_form();
+        let err = s.run("matn.approve", &json!({"signer": TEST_SIGNER, "office": office, "path": occupied})).unwrap_err();
+        assert!(err.to_string().contains("refusing to overwrite"), "{err}");
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"another contract", "the existing file is untouched");
+        // The session's own file stays the one legitimate overwrite even though it exists.
+        let mut s2 = filled_form();
+        let own = dir.join("own.docx");
+        s2.path = Some(own.clone());
+        std::fs::write(&own, b"an earlier save of this session").unwrap();
+        let params = json!({"signer": TEST_SIGNER, "office": office, "path": own});
+        let ok = run(&mut s2, "matn.approve", params);
+        assert_eq!(ok["state"], "approved");
+    }
+
     /// YOU-209: a DOCX write failure leaves no approval record behind.
     #[test]
     fn approve_write_failure_leaves_no_approval_row() {
@@ -2544,6 +2638,48 @@ mod tests {
         run(&mut s, "references.updateFields", json!({"all": true}));
         let ok = run(&mut s, "matn.approve", params);
         assert_eq!(ok["state"], "approved");
+    }
+
+    #[test]
+    fn matn_gate_accepts_the_words_set_amount_wrote_for_the_largest_amount() {
+        let dir = tmp_dir("bigamount");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("contract.docx");
+        let manifest = json!({"variables": [
+            {"tag": "amount", "kind": "amount", "mandatory": true},
+            {"tag": "name", "kind": "text", "mandatory": true},
+            {"tag": "date", "kind": "date", "mandatory": true},
+        ]});
+        // The largest amount the reference parser accepts — the same
+        // `999999999999999.99` in `letters`' own golden. `matn.setAmount` writes the
+        // exact-cents words; the gate recomputed them through the field evaluator's
+        // f64, which lands a cent off up there, so a field the command had just
+        // written was refused as "invalid tafqit field" and could never be approved.
+        let mut s = session_with_form();
+        run(&mut s, "matn.setAmount", json!({"tag": "amount", "value": "999999999999999.99"}));
+        run(&mut s, "matn.fill", json!({"tag": "name", "value": TEST_NAME}));
+        run(&mut s, "matn.setAmount", json!({"tag": "date", "value": "2026-03-04", "kind": "date"}));
+        let params = json!({"signer": TEST_SIGNER, "office": office, "path": docx, "manifest": manifest});
+        let ok = run(&mut s, "matn.approve", params);
+        assert_eq!(ok["state"], "approved");
+    }
+
+    #[test]
+    fn tafqit_wordings_cover_both_the_exact_and_the_evaluator_reading() {
+        // The exact wording is the one `matn.setAmount` writes, for every amount.
+        for source in ["5888.64", "0.05", "1", "999999999999999.99"] {
+            let cents = letters::parse_amount_cents(source).expect("a canonical amount");
+            let written = letters::amount_words_cents(cents, letters::DEFAULT_CURRENCY, letters::Case::Nom, true);
+            assert_eq!(tafqit_display_exact("amount", false, source).as_deref(), Some(written.as_str()), "{source}");
+            assert!(tafqit_wordings("amount", false, source).iter().any(|w| w == &written), "{source}");
+        }
+        // Count, year and date sources are integers an f64 holds exactly: the
+        // evaluator's reading is the only one, and it is still checked.
+        assert_eq!(tafqit_display_exact("count", false, "12"), None);
+        assert_eq!(tafqit_wordings("count", false, "12").len(), 1);
+        // A source that is not a canonical amount has no exact reading at all.
+        assert_eq!(tafqit_display_exact("amount", false, "1.005"), None);
+        assert_eq!(tafqit_display_exact("amount", false, "1e3"), None);
     }
 
     #[test]

@@ -125,3 +125,16 @@ tafqit variable with an invalid field refuses even when optional), a control
 the manifest declares neither as a variable nor as a structure
 (template/document mismatch), or an invalid document/contract state. Without a manifest it falls back to the slice-1
 control scan (synthetic documents only); converted templates always pass one.
+
+**Which words count as current (money and area).** The gate compares the field's
+cached result against the words the source computes now, but money and area have
+two honest readings of the same source: the native evaluator's, which is floating
+point (Word table formulas are), and `matn.setAmount`'s, which parses the decimal
+exactly. They agree up to about 9 × 10¹³ dinars and drift by a cent or two above
+it — so an amount the command had just written could be refused as
+"invalid tafqit field" and never approved (the reference's own maximum,
+`999999999999999.99`, was one of them). The gate therefore accepts either
+reading: the exact-cents wording (`letters`, what `setAmount` writes and what
+`references.updateFields` leaves alone while the field is unlocked) or the
+evaluator's. A display matching neither is still refused, so a stale or
+hand-edited result cannot freeze under a valid-looking source.
