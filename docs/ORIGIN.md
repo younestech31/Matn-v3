@@ -2,12 +2,19 @@
 
 - **Source repository:** https://github.com/storytold/wordcraft
 - **Source branch:** `main`
-- **Source commit (SHA):** `0b66abce45518e544b049e0ba55c3a2dcec84da6`
+- **Provenance pin (snapshot):** `0b66abce45518e544b049e0ba55c3a2dcec84da6`
   ("Merge #12104 into main", 2026-12-26 14:00:07 +0000)
 - **Snapshot taken:** 2026-12-26, as a clean copy of that commit's tree
-  (upstream `.git` history not imported; this commit is the provenance pin, and
-  the snapshot therefore has no merge-base with `upstream/main` — see the sync
-  policy below and `docs/upstream-sync.md`).
+  (upstream `.git` history not imported at bootstrap).
+- **Last synced upstream commit:** `ecac50fb82e15f0bcf7c8432a2b25815ef913a2e`
+  ("Merge main into codex/japanese-ui-reviewed-20261014", 2026-12-28 19:36:49
+  +09:00) — 365 commits / 243 files past the snapshot pin, merged on
+  `sync/wordcraft-20261228`; see the sync log in `docs/upstream-sync.md`.
+- **History is bridged:** the snapshot commit `0b66abce` is an ancestor of Matn
+  `main` through a content-free `-s ours` merge, so `git merge-base main
+  upstream/main` now exists and every sync is a real 3-way merge against the
+  last synced upstream commit (previously the tree had no merge-base, which made
+  an unbridged merge collide on 624 paths).
 - **Target repository:** https://github.com/younestech31/Matn-v3
 - **License of the source:** MIT OR Apache-2.0 — `LICENSE-MIT`, `LICENSE-APACHE`,
   `NOTICE` and `ATTRIBUTION.md` are kept unchanged in this repository.

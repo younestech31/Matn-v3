@@ -22,14 +22,30 @@ below. Do not pre-emptively rewrite the base.
 Trial measurement (2026-12-26, no branch created): files changed on *both*
 sides since the pinned SHA = **0** (Matn changed ~134 paths, mostly deletions;
 upstream changed 17 paths, all in engine/ui/docs areas we did not touch).
-The first real sync is therefore expected to be mechanical today — re-measure
+Re-measured on 2026-12-28 against the then-current `main`: **26 overlapping
+paths** (upstream 365 commits / 243 files past the pin; Matn ~190 paths past
+it, again mostly deletions) → 4 real conflicts after the bridge. Re-measure
 before each sync with
-`comm -12 <(git diff --name-only <pin> HEAD) <(git diff --name-only <pin> upstream/main)`.
+`comm -12 <(git diff --name-only <base> HEAD) <(git diff --name-only <base> upstream/main)`,
+where `<base>` is the last synced upstream commit recorded in `docs/ORIGIN.md`
+(= `git merge-base HEAD upstream/main`).
 
-Known structural fact: the snapshot commit has **no merge-base** with
-`upstream/main` (unrelated histories). The first real sync is therefore a
-tree-level merge (`git merge --allow-unrelated-histories`), not a fast-forward.
-That is accepted for now; the conflict rules below are how it stays manageable.
+Structural fact (until 2026-12-28): the snapshot commit had **no merge-base**
+with `upstream/main` (unrelated histories), so `git merge upstream/main` was a
+tree-level merge against an empty base. Measured on 2026-12-28 that costs
+**624 conflicted paths** — unmanageable, and worse, it silently re-imports
+everything phase 1 deleted (files we removed and upstream never touched come
+back as plain additions).
+
+**Fixed by a history bridge:** `sync/wordcraft-20261228` starts with a content
+free `git merge --allow-unrelated-histories -s ours <pin>` that makes the
+snapshot commit an ancestor of Matn `main` without touching a single file
+(`git diff <bridge> main` is empty). The merge base is now the last synced
+upstream commit, so the same merge costs **4 conflicted paths**, and our
+deletions stay deletions (they are recorded as removes against the base instead
+of as absences against nothing). If a future sync suddenly conflicts in hundreds
+of files, suspect the base first (`git merge-base HEAD upstream/main` must
+print an upstream commit).
 
 ## Remotes (per clone — run once)
 
@@ -49,9 +65,17 @@ Never push to `upstream`.
 
 1. Branch from current Matn `main`:
    `git checkout -b sync/wordcraft-YYYYMMDD` (date = sync date).
-2. Fetch and merge (merge, not rebase — Matn `main` is shared):
-   `git fetch upstream && git merge upstream/main`
-   (first time only: add `--allow-unrelated-histories`).
+2. Check the base, then fetch and merge (merge, not rebase — Matn `main` is
+   shared):
+
+   ```sh
+   git merge-base HEAD upstream/main          # must print an upstream commit (the last sync)
+   git fetch upstream && git merge upstream/main
+   ```
+
+   `--allow-unrelated-histories` is no longer needed: the 2026-12-28 bridge put
+   the pin into our ancestry. If `git merge-base` prints nothing, main lost the
+   bridge and the merge must be re-bridged the same way, not run bare.
 3. Resolve conflicts by area, not by file-by-file taste:
    - `crates/doc`, `crates/docx`, `crates/layout`, `crates/engine`,
      `crates/ui-egui`, `apps/wordcraft*`: **take upstream**, unless the hunk is a
@@ -65,8 +89,23 @@ Never push to `upstream`.
      `docs/inventory/`, `docs/reverse-engineering/`, this file: **keep Matn's**.
    - `Cargo.toml` workspace members: keep the explicit Windows-only member list;
      do not restore the browser app to default members (see bootstrap inventory).
-4. Bump the pinned SHA in `docs/ORIGIN.md` to the upstream commit just merged,
-   and note the sync in `docs/inventory/bootstrap.md` deviations if new ones appear.
+   - **Guard the deletions.** A bridge preserves what phase 1 removed only for
+     paths that already existed at the base. Files upstream *added* after the
+     base inside a removed area arrive as plain additions with no conflict — list
+     them before committing:
+     `git diff --name-status <base> upstream/main -- packaging apps .github docs/brand | grep '^A'`,
+     then delete the distribution-shaped ones (`git rm`) and keep the real app
+     sources. 2026-12-28: `.github/workflows/nightly-cache-cleanup.yml` deleted;
+     `apps/wordcraft/src/{first_theme,start_failure}.rs` and the new
+     `crates/*/src/tests/*.rs` modules kept (the app declares them).
+   - **`Cargo.lock` needs a human pass.** It merges silently and can reference a
+     version this tree no longer resolves (2026-12-28: upstream's
+     `sha2 0.11.1` inside `wordcraft-validate` against our dependabot-bumped
+     `0.11.3`). Diff the merged lock against both sides and align the version
+     tags; `cargo check --locked` in CI is the confirmation, not the discovery.
+4. Record the sync: update the **Last synced upstream commit** line in
+   `docs/ORIGIN.md` (the snapshot pin stays as provenance), add an entry to the
+   sync log below, and note new deviations in `docs/inventory/bootstrap.md`.
 
 ## Isolation rule (what makes syncs cheap)
 
@@ -101,5 +140,53 @@ Full list with reasons: `docs/inventory/bootstrap.md` ("Deleted in phase 1" +
 "Kept on purpose"). Summary: non-Windows packaging/CI/web distribution paths
 removed; ArtCraft brand marks removed; product-facing docs rewritten
 Windows-only; deletion-caused test fixes. Everything else — the editor
-substrate — is byte-identical to the pinned upstream snapshot apart from those
-documented removals.
+substrate — is identical to the **last synced** upstream commit apart from those
+documented removals (that commit is `ecac50fb8` since 2026-12-28; the snapshot
+pin `0b66abce` is only provenance).
+
+## Sync log
+
+### 2026-12-28 — `ecac50fb82e15f0bcf7c8432a2b25815ef913a2e` (365 commits, 243 files)
+
+Upstream head "Merge main into codex/japanese-ui-reviewed-20261014". Merged on
+the sync branch after the history bridge described above; re-measured overlap
+26 paths (the 2026-12-26 figure of 17/0 was against a younger main).
+
+Conflict decisions:
+
+- `.github/workflows/cache-prune.yml` (modify/delete) — **kept our deletion**.
+  It prunes the shared-gate cache this repository does not build.
+- `.github/workflows/nightly-cache-cleanup.yml` — upstream's **new** file in a
+  removed area, so it merged silently as an addition; **deleted** (same rule).
+- `.github/workflows/ci.yml` — **kept Matn's** file whole. Upstream's changes are
+  the `craft-common-actions` shared gate plus ubuntu nightly cache/issue jobs and
+  a `schedule:` trigger; none applies to a self-contained `windows-latest` gate.
+  The auto-merged `schedule:` hunk was dropped with the rest.
+- `crates/engine/src/cmd/options.rs` — **combined**: upstream's new
+  `defaultZoom` / `overrideDocumentZoom` parameters and Matn's
+  `officeWorkspaceRoot` parameter sit in the same `file.options` spec string;
+  everything else (the `options()` handler, `current()`, the Matn folder-setting
+  test) 3-way merged clean. Neither side was overwritten.
+- `xtask/src/main.rs` — **upstream, minus wasm**: their per-step timing table,
+  job summary and `cargo xtask test` running the interface audit are adopted;
+  Matn's removals are re-applied (no `xtask wasm` command, no wasm step in
+  `cargo xtask ci`, no wasm helpers, and their new wasm test dropped with them).
+- `Cargo.lock` — upstream added `chrono` + `sha2` to `wordcraft-validate`; the
+  merged lock referenced `sha2 0.11.1` while this tree resolves `0.11.3`
+  (dependabot), so the reference was aligned by hand. Nothing else in the lock
+  needed editing; `cargo check --locked` in CI is the confirmation.
+
+Kept from upstream as-is: `apps/wordcraft/src/first_theme.rs`,
+`apps/wordcraft/src/start_failure.rs` (both declared by the app's `main.rs`),
+the new `crates/*/src/tests/*.rs` modules, `crates/ui-egui/src/bullet_library.rs`,
+`crates/validate/src/coreprops_timestamp.rs` and its corpus fixtures.
+
+Matn surface re-checked after the merge: `crates/engine/src/cmd/matn*`,
+`cmd/file/explorer.rs`, `crates/layout/src/tafqit.rs`, the
+`office_workspace_root` preference and `matn_updates_off()` gating in
+`updates_ui.rs` all present; no module declaration points at a deleted file
+and every `include_str!`/`include_bytes!` target resolves.
+
+Not run locally: the sandbox has no Rust toolchain and cannot reach
+crates.io, so `cargo fmt/check/test` and `cargo xtask` are the PR's
+`windows-latest` CI job, exactly as in phase 1.
