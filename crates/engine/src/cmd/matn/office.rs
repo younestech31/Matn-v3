@@ -841,10 +841,16 @@ impl Office {
 
 /// An SQLite error with the office meaning spelled out when it is a uniqueness
 /// conflict (the caller says which key it was).
+///
+/// The conflict is read from the error **code**, not from the message text: SQLite's
+/// message is not an API, and after a rusqlite or SQLite upgrade a text match could
+/// stop firing and turn "an approval for contract 3 revision 1 already exists" into a
+/// raw `UNIQUE constraint failed: approvals.contract_id, approvals.revision` for the
+/// operator (ADR-0004 §5).
 #[cfg(not(target_arch = "wasm32"))]
 fn unique_aware(e: rusqlite::Error, context: &str) -> String {
-    let msg = err(e);
-    if msg.contains("UNIQUE constraint failed") { format!("{context} already exists") } else { msg }
+    let duplicate = matches!(&e, rusqlite::Error::SqliteFailure(failure, _) if failure.code == rusqlite::ErrorCode::ConstraintViolation);
+    if duplicate { format!("{context} already exists") } else { err(e) }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
