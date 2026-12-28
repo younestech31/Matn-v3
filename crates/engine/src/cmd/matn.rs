@@ -2100,8 +2100,8 @@ mod tests {
         assert!(st["variables"]["office_name"].is_object(), "header variable inventoried: {st}");
         assert!(st["variables"]["amount_words"].is_object(), "footer variable inventoried: {st}");
         let unfilled = st["unfilled"].as_array().unwrap();
-        assert!(unfilled.iter().any(|u| u == "office_name"), "{st}");
-        assert!(unfilled.iter().any(|u| u == "amount_words"), "{st}");
+        assert!(unfilled.iter().any(|u| u.as_str() == Some("office_name")), "{st}");
+        assert!(unfilled.iter().any(|u| u.as_str() == Some("amount_words")), "{st}");
 
         // Fill where they live: text in the header, tafqit words in the footer.
         run(&mut s, "matn.fill", json!({"tag": "office_name", "value": TEST_NAME}));
@@ -2144,7 +2144,7 @@ mod tests {
         let bytes = std::fs::read(dir.join("contract.docx")).unwrap();
         let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen");
         let mut s2 = Session::new(doc);
-        let st = run(&mut s2, "matn.status", json!({"office": office}));
+        let st = run(&mut s2, "matn.status", json!({"office": office.clone()}));
         assert_eq!(st["state"], "approved");
         let header_locked = s2
             .doc
@@ -2153,7 +2153,11 @@ mod tests {
             .filter(|(_, p)| p.kind == wordcraft_doc::PartKind::Header)
             .any(|(id, _)| s2.doc.control_ranges(StoryRef::Part(*id)).iter().any(|r| r.control.lock == ControlLock::SdtContentLocked));
         assert!(header_locked, "header lock persisted in the saved file");
-        let v = run(&mut s2, "matn.verify", json!({"office": office, "path": dir.join("contract.docx")}));
+        let v = run(
+            &mut s2,
+            "matn.verify",
+            json!({"office": office.clone(), "path": dir.join("contract.docx")}),
+        );
         assert_eq!(v["valid"], json!(true), "verify: {v}");
     }
 
