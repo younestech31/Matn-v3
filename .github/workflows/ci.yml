@@ -111,3 +111,171 @@ jobs:
       - name: Check licenses, bans and sources (cargo-deny)
         run: cargo deny check
 
+
+
+  # Measurement-only probe for issue #30. It is deliberately gated to one
+  # experiment branch and does not change the blocking Windows Clippy gate.
+  clippy-broad-ubuntu-probe:
+    name: Clippy (workspace/all-targets, Ubuntu probe)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'experiment/clippy-broad-probe-20261228'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: 1.95.0
+          components: clippy
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: \${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - name: Measure broad Clippy and summarize diagnostics
+        shell: bash
+        run: |
+          started=$(date +%s)
+          set +e
+          cargo clippy --workspace --all-targets --locked --message-format=json -- -D warnings > clippy-broad.json 2> clippy-broad.stderr
+          clippy_exit=$?
+          set -e
+          elapsed=$(( $(date +%s) - started ))
+          echo "Broad Clippy exit: $clippy_exit; elapsed: $elapsed seconds"
+          {
+            echo "## Ubuntu broad Clippy probe"
+            echo
+            echo "- Toolchain: Rust 1.95.0"
+            echo "- Command: cargo clippy --workspace --all-targets --locked -- -D warnings"
+            echo "- Exit code: $clippy_exit"
+            echo "- Elapsed: $elapsed seconds"
+            echo
+            echo "| Crate | Lint | Origin | Count | Files |"
+            echo "|---|---|---|---:|---|"
+            jq -sr '
+              [ .[] | select(.reason == "compiler-message") as $d
+                | select($d.message.code.code != null)
+                | ($d.message.spans | map(select(.is_primary)) | .[0] // {}) as $s
+                | ($s.file_name // "unknown") as $f
+                | { crate: (($d.package_id | split("#")[-1] | split("@")[0]),
+                    lint: $d.message.code.code,
+                    file: $f,
+                    origin: (if ($f | contains("crates/engine/src/cmd/matn"))
+                                  or ($f | endswith("crates/engine/src/cmd/file/explorer.rs"))
+                                  or ($f | endswith("crates/layout/src/tafqit.rs")) then "Matn"
+                             elif ($f | endswith("crates/engine/src/cmd/options.rs"))
+                                  or ($f | endswith("crates/ui-egui/src/updates_ui.rs")) then "Mixed"
+                             else "WordCraft/upstream" end) }
+              ] | group_by([.crate,.lint,.origin])[]
+              | "| \(.[0].crate) | \(.[0].lint) | \(.[0].origin) | \(length) | \([.[].file] | unique | join(", ")) |"
+            ' clippy-broad.json
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ -s clippy-broad.stderr ]; then
+            echo
+            echo "Last 40 stderr lines:"
+            tail -n 40 clippy-broad.stderr
+          fi
+          exit 0
+
+  clippy-broad-windows-probe:
+    name: Clippy (workspace/all-targets, Windows probe)
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'experiment/clippy-broad-probe-20261228'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: 1.95.0
+          components: clippy
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: \${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - name: Measure broad Clippy and summarize diagnostics
+        shell: pwsh
+        run: |
+          $timer = [System.Diagnostics.Stopwatch]::StartNew()
+          $ErrorActionPreference = "Continue"
+          cargo clippy --workspace --all-targets --locked --message-format=json -- -D warnings 1> clippy-broad.json 2> clippy-broad.stderr.txt
+          $clippyExit = $LASTEXITCODE
+          $timer.Stop()
+          $diagnostics = @(
+            Get-Content clippy-broad.json | ForEach-Object {
+              try { $_ | ConvertFrom-Json -ErrorAction Stop } catch { $null }
+            } | Where-Object { $_ -and $_.reason -eq "compiler-message" -and $_.message.code.code }
+          )
+          $findings = @(
+            foreach ($d in $diagnostics) {
+              $span = $d.message.spans | Where-Object { $_.is_primary } | Select-Object -First 1
+              if (-not $span) { continue }
+              $path = $span.file_name.Replace("\", "/")
+              $packagePart = ($d.package_id -split "#")[-1]
+              $package = ($packagePart -split "@")[0]
+              if ($path -match "crates/engine/src/cmd/matn") { $origin = "Matn" }
+              elseif ($path.EndsWith("crates/engine/src/cmd/file/explorer.rs") -or $path.EndsWith("crates/layout/src/tafqit.rs")) { $origin = "Matn" }
+              elseif ($path.EndsWith("crates/engine/src/cmd/options.rs") -or $path.EndsWith("crates/ui-egui/src/updates_ui.rs")) { $origin = "Mixed" }
+              else { $origin = "WordCraft/upstream" }
+              [pscustomobject]@{
+                crate = $package
+                lint = $d.message.code.code
+                origin = $origin
+                file = $path
+                line = $span.line_start
+                message = $d.message.message
+              }
+            }
+          )
+          $lines = @(
+            "## Windows broad Clippy probe",
+            "",
+            "- Toolchain: Rust 1.95.0",
+            "- Command: cargo clippy --workspace --all-targets --locked -- -D warnings",
+            "- Exit code: $clippyExit",
+            "- Elapsed: $([math]::Round($timer.Elapsed.TotalSeconds, 1)) seconds",
+            "",
+            "| Crate | Lint | Origin | Count | Files |",
+            "|---|---|---|---:|---|"
+          )
+          $groups = @($findings | Group-Object crate,lint,origin | Sort-Object Name)
+          foreach ($g in $groups) {
+            $first = $g.Group[0]
+            $files = ($g.Group.file | Sort-Object -Unique) -join ", "
+            $lines += "| $($first.crate) | $($first.lint) | $($first.origin) | $($g.Count) | $files |"
+          }
+          foreach ($f in $findings) {
+            $lines += "- [$($f.origin)] $($f.crate) $($f.lint) at $($f.file):$($f.line) - $($f.message)"
+          }
+          if ($findings.Count -eq 0) { $lines += "- No Clippy lint diagnostics with lint codes were emitted." }
+          Add-Content -Path $env:GITHUB_STEP_SUMMARY -Value ($lines -join [Environment]::NewLine)
+          $lines | ForEach-Object { Write-Host $_ }
+          if (Test-Path clippy-broad.stderr.txt) {
+            Get-Content clippy-broad.stderr.txt | Select-Object -Last 40
+          }
+          exit 0
