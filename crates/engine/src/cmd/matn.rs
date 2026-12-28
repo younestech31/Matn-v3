@@ -2084,16 +2084,19 @@ mod tests {
         let header_para = std::sync::Arc::new(wordcraft_doc::Block::Para(wordcraft_doc::Paragraph::with_text("", Default::default())));
         let header = s.doc.add_part(wordcraft_doc::PartKind::Header, vec![header_para]);
         s.doc.last_section.headers.default = Some(header);
-        run(&mut s, "caret.set", json!({"pos": s.doc.end_of(StoryRef::Part(header))}));
+        let header_end = s.doc.end_of(StoryRef::Part(header));
+        run(&mut s, "caret.set", json!({"pos": header_end}));
         run(&mut s, "text.insert", json!({"text": "مكتب: "}));
         run(&mut s, "developer.plainText", json!({"tag": "office_name"}));
         let footer_para = std::sync::Arc::new(wordcraft_doc::Block::Para(wordcraft_doc::Paragraph::with_text("", Default::default())));
         let footer = s.doc.add_part(wordcraft_doc::PartKind::Footer, vec![footer_para]);
         s.doc.last_section.footers.default = Some(footer);
-        run(&mut s, "caret.set", json!({"pos": s.doc.end_of(StoryRef::Part(footer))}));
+        let footer_end = s.doc.end_of(StoryRef::Part(footer));
+        run(&mut s, "caret.set", json!({"pos": footer_end}));
         run(&mut s, "text.insert", json!({"text": "المبلغ: "}));
         run(&mut s, "developer.plainText", json!({"tag": "amount_words"}));
-        run(&mut s, "caret.set", json!({"pos": s.doc.end_of(StoryRef::Body)}));
+        let body_end = s.doc.end_of(StoryRef::Body);
+        run(&mut s, "caret.set", json!({"pos": body_end}));
 
         // Status inventories story variables alongside body ones.
         let st = run(&mut s, "matn.status", json!({}));
