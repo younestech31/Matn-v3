@@ -187,6 +187,28 @@ Matn surface re-checked after the merge: `crates/engine/src/cmd/matn*`,
 `updates_ui.rs` all present; no module declaration points at a deleted file
 and every `include_str!`/`include_bytes!` target resolves.
 
+Gate result on the sync PR (`Check (windows-latest)`, 14m10s): fmt,
+`cargo check -p wordcraft -p wordcraft-cli --locked`, clippy, the Python template
+converter tests and every Matn test step pass. `Audit (advisories)` stays
+non-blocking, as before (pre-existing backlog, tracked separately).
+
+**Toolchain drift shows up in clippy, not in the build.** Upstream's tree is
+clippy-clean on the toolchain their shared gate uses; against Matn's pinned
+`1.95.0` the merged tree failed the narrow gate with two findings:
+`collapsible_match` (upstream's new `"headers"` arm in
+`cmd/tools/inspect.rs` — bound the side-effecting call to a local instead of
+accepting clippy's match-guard suggestion) and `cognitive_complexity` 31/30
+(`cmd/options.rs`: upstream's zoom parameters + Matn's `officeWorkspaceRoot`
+fill the function exactly to the ceiling). Both fixed on our side; the
+`options()` reduction that worked was extracting the nested custom-dictionary
+swap, **not** the parameter `match` — clippy 1.95 scores a `match` used as a
+`let` initializer at zero, so that refactor bought nothing and stays only for
+readability. Expect the same 1-point pressure every time either side adds an
+`file.options` parameter: `options()` now sits at 26/30.
+
 Not run locally: the sandbox has no Rust toolchain and cannot reach
 crates.io, so `cargo fmt/check/test` and `cargo xtask` are the PR's
-`windows-latest` CI job, exactly as in phase 1.
+`windows-latest` CI job, exactly as in phase 1. While the gate was red the
+findings were read back through the API (a temporary dispatch-only job posted
+them as a PR comment), because the Actions log host is not reachable from the
+sandbox; that job was reverted once the gate was green.
