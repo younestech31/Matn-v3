@@ -650,6 +650,19 @@ fn contract_json(c: &office::Contract) -> Value {
     })
 }
 
+/// One approval row as the office-status JSON object.
+fn approval_json(a: &office::Approval) -> Value {
+    json!({
+        "number": a.number,
+        "revision": a.revision,
+        "sha256": a.sha256,
+        "manifestSha256": a.manifest_sha256,
+        "filePath": a.file_path,
+        "signer": a.signer,
+        "approvedAt": a.approved_at,
+    })
+}
+
 fn lock_controls(doc: &mut Document, tags: Option<&HashSet<String>>) {
     let ranges = all_control_ranges(doc);
     for r in &ranges {
@@ -760,20 +773,56 @@ fn parse_manifest(value: &Value) -> Result<Manifest, CmdError> {
     Ok(Manifest { key: value.get("key").and_then(Value::as_str).unwrap_or("").to_string(), vars, structures })
 }
 
-/// The manifest from `manifestPath` (read from disk) or inline `manifest`;
-/// `None` when neither is given (the synthetic-document fallback gate).
-fn load_manifest(v: &Value) -> Result<Option<Manifest>, CmdError> {
+/// The manifest the approval gate will apply, with the fingerprint recorded
+/// beside the approval. The fingerprint is the SHA-256 of the manifest's own
+/// text (the file's bytes, or the inline JSON's canonical serialisation), so the
+/// office row names the exact gate that was applied — a later "the gate was
+/// different" claim can be checked against the record.
+struct LoadedManifest {
+    manifest: Manifest,
+    sha256: String,
+}
+
+/// The manifest from `manifestPath` (read from disk) or inline `manifest`,
+/// never both; `None` when neither is given (the synthetic-document fallback
+/// gate).
+fn load_manifest(v: &Value) -> Result<Option<LoadedManifest>, CmdError> {
+    let inline = v.get("manifest").filter(|m| !m.is_null());
     if let Some(path) = p::str(v, "manifestPath") {
+        if inline.is_some() {
+            return Err(CmdError::Params(
+                "matn.approve: pass `manifestPath` or `manifest`, not both — the gate and the fingerprint must describe one manifest".into(),
+            ));
+        }
         let text = crate::io::read_file(path)
             .and_then(|b| String::from_utf8(b).map_err(|e| e.to_string()))
             .map_err(|e| CmdError::Failed(format!("matn.approve: cannot read manifest {path:?}: {e}")))?;
         let value: Value = serde_json::from_str(&text).map_err(|e| CmdError::Failed(format!("matn.approve: manifest {path:?} is not JSON: {e}")))?;
-        return parse_manifest(&value).map(Some);
+        let manifest = parse_manifest(&value)?;
+        return Ok(Some(LoadedManifest { manifest, sha256: sha256_hex(text.as_bytes()) }));
     }
-    match v.get("manifest") {
-        Some(m) if !m.is_null() => parse_manifest(m).map(Some),
-        _ => Ok(None),
+    match inline {
+        Some(m) => {
+            let manifest = parse_manifest(m)?;
+            // serde_json maps are sorted, so the same inline manifest always
+            // hashes the same regardless of the caller's key order.
+            Ok(Some(LoadedManifest { manifest, sha256: sha256_hex(m.to_string().as_bytes()) }))
+        }
+        None => Ok(None),
     }
+}
+
+/// The conversion record that travels with a converted template
+/// (`acte.docx` → `acte.manifest.json`), with the fingerprint of its bytes. A
+/// file whose record sits beside it must be approved through that record: the
+/// record is the conversion's own account of the gate, and an inline manifest,
+/// no manifest at all, or a different file could quietly narrow it.
+fn conversion_record(file: &Path) -> Option<(PathBuf, String)> {
+    let stem = file.file_stem()?.to_string_lossy().into_owned();
+    let candidate = file.with_file_name(format!("{stem}.manifest.json"));
+    crate::io::file_stamp(&candidate)?;
+    let bytes = crate::io::read_file(&candidate.to_string_lossy()).ok()?;
+    Some((candidate, sha256_hex(&bytes)))
 }
 
 /// The approval gate. With a manifest: every mandatory variable must be filled
@@ -877,6 +926,7 @@ fn approve_finish(
     lock_tags: Option<&HashSet<String>>,
     target: &Path,
     pending: &Path,
+    manifest_sha256: &str,
 ) -> Result<(String, office::Approval), CmdError> {
     // Freeze, then stamp the attestation identity (never the hash).
     s.run("review.restrict", &json!({"mode": "readOnly"}))?;
@@ -908,7 +958,7 @@ fn approve_finish(
     // record failure leaves only the recoverable pending file behind, never a
     // final approved-labelled file without its record.
     let approval = db
-        .record_approval(contract.id, revision, number, &hash, &target.to_string_lossy(), signer, now)
+        .record_approval(contract.id, revision, number, &hash, manifest_sha256, &target.to_string_lossy(), signer, now)
         .map_err(|e| {
             CmdError::Failed(format!(
                 "matn.approve: the office record could not be written ({e}); nothing was approved. The pending file at {} was not promoted — retry the approval or remove it",
@@ -969,7 +1019,8 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Disabled("matn.approve: stop protection before approving".into()));
     }
     let manifest = load_manifest(v)?;
-    let lock_tags = approve_gate(s, manifest.as_ref())?;
+    let lock_tags = approve_gate(s, manifest.as_ref().map(|m| &m.manifest))?;
+    let manifest_sha256 = manifest.as_ref().map(|m| m.sha256.clone()).unwrap_or_default();
 
     let signer = match p::str(v, "signer").map(str::trim).filter(|x| !x.is_empty()) {
         Some(x) => x.to_string(),
@@ -983,7 +1034,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let value_cents = value_cents_param(v)?;
     let parties = parse_parties(v)?;
     let ctype = p::str(v, "type").unwrap_or("").to_string();
-    let manifest_type = manifest.as_ref().map(|m| m.key.clone()).unwrap_or_default();
+    let manifest_type = manifest.as_ref().map(|m| m.manifest.key.clone()).unwrap_or_default();
 
     // The approved file's path: the fingerprint is recorded over its final bytes.
     let target = p::str(v, "path").map(PathBuf::from).or_else(|| s.path.clone());
@@ -1004,6 +1055,19 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Params(format!(
             "matn.approve: {} already exists and is not this session's document — refusing to overwrite it (open that file and approve it, or choose a new `path`)",
             target.display()
+        )));
+    }
+    // A converted template carries its conversion record beside it, and that
+    // record is the gate that travels with the file: an inline manifest, no
+    // manifest at all, or a different file could narrow it while the approval
+    // recorded the caller's word. Require the record itself (its fingerprint is
+    // what the approval will store).
+    let record_gate = conversion_record(&target).filter(|(_, expected)| manifest_sha256 != *expected);
+    if let Some((record, _)) = record_gate {
+        return Err(CmdError::Params(format!(
+            "matn.approve: {} carries a conversion record ({}) — approve with that record in `manifestPath` so the recorded gate is the one that travels with the file",
+            target.display(),
+            record.display()
         )));
     }
 
@@ -1040,7 +1104,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let pending = pending_path(&target);
     crate::file_access::check_write(&target.to_string_lossy()).map_err(CmdError::Failed)?;
     let snapshot = (s.doc.clone(), s.path.clone(), s.dirty);
-    let outcome = approve_finish(s, &mut db, &contract, &number, revision, &signer, &now, lock_tags.as_ref(), &target, &pending);
+    let outcome = approve_finish(s, &mut db, &contract, &number, revision, &signer, &now, lock_tags.as_ref(), &target, &pending, &manifest_sha256);
     let (hash, approval) = match outcome {
         Ok(done) => done,
         Err(e) => {
@@ -1055,7 +1119,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     // Freeze by the office record just written — never by a DOCX property
     // (YOU-210, ADR-0004).
     s.seed_matn_verdict(matn_locator(s), Some(db_path.clone()), super::protect::MatnFreeze::Approved);
-    Ok(json!({
+    let mut out = json!({
         "state": "approved",
         "revision": revision,
         "signer": signer,
@@ -1064,7 +1128,11 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         "contractId": contract.reference,
         "sha256": hash,
         "path": target.to_string_lossy().into_owned(),
-    }))
+    });
+    if !manifest_sha256.is_empty() {
+        out["manifestSha256"] = json!(manifest_sha256);
+    }
+    Ok(out)
 }
 
 /// `matn.newVersion`: from the approved (frozen) state, open the next revision
@@ -1296,6 +1364,7 @@ fn status(s: &mut Session, v: &Value) -> CmdResult {
                                 "number": approval.number,
                                 "revision": approval.revision,
                                 "sha256": approval.sha256,
+                                "manifestSha256": approval.manifest_sha256,
                                 "filePath": approval.file_path,
                                 "signer": approval.signer,
                                 "approvedAt": approval.approved_at,
@@ -1395,6 +1464,7 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
         "valid": computed == approval.sha256,
         "stored": approval.sha256,
         "computed": computed,
+        "manifestSha256": approval.manifest_sha256,
         "source": "file",
         "approvalId": approval.number,
         "contractId": contract.reference,
@@ -1486,11 +1556,7 @@ fn office_status(s: &mut Session, v: &Value) -> CmdResult {
                 .ok_or_else(|| CmdError::Failed(format!("matn.officeStatus: unknown contract {key:?}")))?;
             let parties: Vec<Value> =
                 db.parties(contract.id).map_err(CmdError::Failed)?.into_iter().map(|p| json!({"name": p.name, "role": p.role})).collect();
-            let approvals: Vec<Value> = db
-                .approvals(contract.id).map_err(CmdError::Failed)?
-                .into_iter()
-                .map(|a| json!({"number": a.number, "revision": a.revision, "sha256": a.sha256, "filePath": a.file_path, "signer": a.signer, "approvedAt": a.approved_at}))
-                .collect();
+            let approvals: Vec<Value> = db.approvals(contract.id).map_err(CmdError::Failed)?.iter().map(approval_json).collect();
             let audit: Vec<Value> = db
                 .audit_trail(contract.id, 50)
                 .map_err(CmdError::Failed)?
@@ -2004,6 +2070,94 @@ mod tests {
             )
             .unwrap_err();
         assert!(err.to_string().contains("extra"), "err names the undeclared control: {err}");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
+    }
+
+    /// A manifest for the three controls of [`filled_form`], mandatory.
+    fn form_manifest() -> Value {
+        json!({
+            "key": "t",
+            "variables": [
+                {"tag": "amount", "kind": "amount", "mandatory": true},
+                {"tag": "name", "kind": "text", "mandatory": true},
+                {"tag": "date", "kind": "date", "mandatory": true},
+            ],
+        })
+    }
+
+    /// The approval row records the fingerprint of the manifest the gate
+    /// applied, so the record names its own gate after the fact instead of
+    /// trusting the caller's account of it.
+    #[test]
+    fn approve_records_the_manifest_fingerprint() {
+        let dir = tmp_dir("manifest-sha");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("c.docx");
+        let record = dir.join("c.manifest.json");
+        std::fs::write(&record, form_manifest().to_string()).expect("manifest");
+        let expected = sha256_hex(&std::fs::read(&record).unwrap());
+        let mut s = filled_form();
+        let ap = run(&mut s, "matn.approve", json!({"signer": TEST_SIGNER, "office": office, "path": docx, "manifestPath": record}));
+        assert_eq!(ap["manifestSha256"].as_str(), Some(expected.as_str()), "the approval result names the applied gate");
+        let status = run(&mut s, "matn.status", json!({"office": office}));
+        assert_eq!(status["approval"]["manifestSha256"].as_str(), Some(expected.as_str()), "the office row keeps it");
+        let ver = run(&mut s, "matn.verify", json!({"office": office, "path": docx}));
+        assert_eq!(ver["valid"], true);
+        assert_eq!(ver["manifestSha256"].as_str(), Some(expected.as_str()), "verify reports the recorded gate");
+    }
+
+    /// Both manifest forms at once are ambiguous — the gate would apply one and
+    /// the fingerprint the other — so the pair is refused before anything moves.
+    #[test]
+    fn approve_refuses_two_manifest_forms_at_once() {
+        let dir = tmp_dir("manifest-both");
+        let record = dir.join("c.manifest.json");
+        let manifest = form_manifest();
+        std::fs::write(&record, manifest.to_string()).expect("manifest");
+        let mut s = filled_form();
+        let err = s
+            .run(
+                "matn.approve",
+                &json!({
+                    "signer": TEST_SIGNER,
+                    "office": dir.join("office.sqlite3"),
+                    "path": dir.join("c.docx"),
+                    "manifestPath": record,
+                    "manifest": manifest,
+                }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("not both"), "{err}");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
+    }
+
+    /// A converted template carries its conversion record beside it: approving it
+    /// through an inline manifest would apply a gate that record does not
+    /// describe, so the approval is refused and the record named.
+    #[test]
+    fn approve_refuses_an_inline_manifest_for_a_recorded_template() {
+        let dir = tmp_dir("manifest-beside");
+        let docx = dir.join("c.docx");
+        let record = dir.join("c.manifest.json");
+        std::fs::write(&record, b"{\"key\":\"t\",\"variables\":[]}").expect("record");
+        let mut s = filled_form();
+        let err = s
+            .run(
+                "matn.approve",
+                &json!({
+                    "signer": TEST_SIGNER,
+                    "office": dir.join("office.sqlite3"),
+                    "path": docx,
+                    "manifest": form_manifest(),
+                }),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("conversion record"), "{err}");
+        assert!(err.to_string().contains("c.manifest.json"), "the refusal names the record: {err}");
+        // No manifest at all is the same hole: the record is still the gate that
+        // travels with the file, and the weak synthetic gate is not offered.
+        let err = s.run("matn.approve", &json!({"signer": TEST_SIGNER, "office": dir.join("office.sqlite3"), "path": docx})).unwrap_err();
+        assert!(err.to_string().contains("conversion record"), "{err}");
         assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
     }
 
