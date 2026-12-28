@@ -849,7 +849,10 @@ impl Office {
 /// operator (ADR-0004 §5).
 #[cfg(not(target_arch = "wasm32"))]
 fn unique_aware(e: rusqlite::Error, context: &str) -> String {
-    let duplicate = matches!(&e, rusqlite::Error::SqliteFailure(failure, _) if failure.code == rusqlite::ErrorCode::ConstraintViolation);
+    let duplicate = match &e {
+        rusqlite::Error::SqliteFailure(failure, _) => failure.code == rusqlite::ErrorCode::ConstraintViolation,
+        _ => false,
+    };
     if duplicate { format!("{context} already exists") } else { err(e) }
 }
 

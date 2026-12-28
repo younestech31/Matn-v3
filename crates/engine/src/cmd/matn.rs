@@ -424,7 +424,10 @@ fn tafqit_wordings(kind: &str, genitive: bool, source: &str) -> Vec<String> {
 /// (and case): right switch, and a source value the wording core accepts.
 fn tafqit_field_valid(instr: &str, kind: &str, genitive: bool) -> bool {
     let Some((_, fmt)) = switch_for(kind, genitive) else { return false };
-    wordcraft_layout::fields::format_switch(instr) == Some(fmt) && !tafqit_wordings(kind, genitive, field_source(instr)).is_empty()
+    if wordcraft_layout::fields::format_switch(instr) != Some(fmt) {
+        return false;
+    }
+    !tafqit_wordings(kind, genitive, field_source(instr)).is_empty()
 }
 
 fn value_to_raw(v: &Value) -> Result<String, CmdError> {
@@ -816,12 +819,13 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
                     // large amounts those differ by a cent, and both are honest
                     // readings of the same source.
                     let field_ok = |r: &ControlRange| {
-                        control_field(&s.doc, r).is_some_and(|(instr, result)| {
-                            tafqit_field_valid(&instr, &var.kind, var.genitive)
-                                && tafqit_wordings(&var.kind, var.genitive, field_source(&instr))
-                                    .iter()
-                                    .any(|expected| result.trim() == expected.trim())
-                        })
+                        let Some((instr, result)) = control_field(&s.doc, r) else { return false };
+                        if !tafqit_field_valid(&instr, &var.kind, var.genitive) {
+                            return false;
+                        }
+                        let source = field_source(&instr);
+                        let shown = result.trim();
+                        tafqit_wordings(&var.kind, var.genitive, source).iter().any(|expected| expected.trim() == shown)
                     };
                     let valid = occ.iter().all(|r| field_ok(r));
                     if !valid {
@@ -919,7 +923,8 @@ fn approve_finish(
     // realistic failure on Windows is a transient one — a scanner or the search
     // indexer holding the target for a moment, or the file being open — and
     // spending that retry here is cheaper than the compensation below.
-    let promoted = crate::io::write_file(&target.to_string_lossy(), &bytes).or_else(|_| crate::io::write_file(&target.to_string_lossy(), &bytes));
+    let promote = || crate::io::write_file(&target.to_string_lossy(), &bytes);
+    let promoted = promote().or_else(|_| promote());
     if let Err(e) = promoted {
         return match db.delete_approval(contract.id, revision, now) {
             Ok(()) => Err(CmdError::Failed(format!(
@@ -1847,12 +1852,7 @@ mod tests {
         let occupied = dir.join("another-contract.docx");
         std::fs::write(&occupied, b"another contract").unwrap();
         let mut s = filled_form();
-        let err = s
-            .run(
-                "matn.approve",
-                &json!({"signer": TEST_SIGNER, "office": office, "path": occupied, "type": "acte", "value": "5888.64"}),
-            )
-            .unwrap_err();
+        let err = s.run("matn.approve", &json!({"signer": TEST_SIGNER, "office": office, "path": occupied})).unwrap_err();
         assert!(err.to_string().contains("refusing to overwrite"), "{err}");
         assert_eq!(std::fs::read(&occupied).unwrap(), b"another contract", "the existing file is untouched");
         // The session's own file stays the one legitimate overwrite even though it exists.
@@ -1860,7 +1860,8 @@ mod tests {
         let own = dir.join("own.docx");
         s2.path = Some(own.clone());
         std::fs::write(&own, b"an earlier save of this session").unwrap();
-        let ok = run(&mut s2, "matn.approve", json!({"signer": TEST_SIGNER, "office": office, "path": own, "type": "acte", "value": "5888.64"}));
+        let params = json!({"signer": TEST_SIGNER, "office": office, "path": own});
+        let ok = run(&mut s2, "matn.approve", params);
         assert_eq!(ok["state"], "approved");
     }
 
@@ -2658,7 +2659,8 @@ mod tests {
         run(&mut s, "matn.setAmount", json!({"tag": "amount", "value": "999999999999999.99"}));
         run(&mut s, "matn.fill", json!({"tag": "name", "value": TEST_NAME}));
         run(&mut s, "matn.setAmount", json!({"tag": "date", "value": "2026-03-04", "kind": "date"}));
-        let ok = run(&mut s, "matn.approve", json!({"signer": TEST_SIGNER, "office": office, "path": docx, "manifest": manifest}));
+        let params = json!({"signer": TEST_SIGNER, "office": office, "path": docx, "manifest": manifest});
+        let ok = run(&mut s, "matn.approve", params);
         assert_eq!(ok["state"], "approved");
     }
 
