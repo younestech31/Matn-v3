@@ -210,13 +210,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         s.prefs.dictionaries_folder = f;
     }
     if let Some(((new_path, new_words), setting)) = custom_dictionary_state {
-        if s.user_dict_path.as_ref() != new_path.as_ref() {
-            crate::custom_dict::clear_user_dictionary();
-            for w in new_words {
-                wordcraft_proof::add_word(&w);
-            }
-            s.user_dict_path = new_path;
-        }
+        swap_user_dictionary(s, new_path, new_words);
         s.prefs.custom_dictionary = setting;
     }
     if let Some(f) = templates_folder {
@@ -295,6 +289,19 @@ pub fn current(s: &Session) -> Value {
             .map(|(lang, dic)| json!({"language": lang.tag(), "file": dic.map(|d| d.to_string_lossy().into_owned())}))
             .collect::<Vec<_>>(),
     })
+}
+
+/// Reload the custom words when the user dictionary *file* changed: the words loaded from the
+/// previous one belong to it, and `add_word` alone would leave both sets active.
+fn swap_user_dictionary(s: &mut Session, path: Option<std::path::PathBuf>, words: Vec<String>) {
+    if s.user_dict_path.as_ref() == path.as_ref() {
+        return;
+    }
+    crate::custom_dict::clear_user_dictionary();
+    for w in words {
+        wordcraft_proof::add_word(&w);
+    }
+    s.user_dict_path = path;
 }
 
 /// The preferred opening zoom: a whole percentage, a fit mode, or the document's own choice.
