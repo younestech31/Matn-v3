@@ -79,15 +79,34 @@ class ConvertTemplateTests(unittest.TestCase):
         parts_seen = {t["part"] for t in manifest["tokenInventory"]}
         self.assertEqual(parts_seen, {"word/document.xml", "word/header1.xml", "word/footer1.xml"})
 
-    def test_other_parts_preserved_byte_for_byte(self):
-        footnotes = b"<w:footnotes><w:p><w:r><w:t>${not_converted}</w:t></w:r></w:p></w:footnotes>"
+    def test_footnote_and_endnote_tokens_convert(self):
+        fn_xml = f'<w:footnotes {NS}><w:footnote w:id="1">{para(["هامش: ", "${footnote_var}"])}</w:footnote></w:footnotes>'.encode()
+        en_xml = f'<w:endnotes {NS}><w:endnote w:id="1">{para(["${footnote_var}"])}</w:endnote></w:endnotes>'.encode()
         parts = {
             "word/document.xml": doc_xml(para(["${clause}"])),
-            "word/footnotes.xml": footnotes,
+            "word/footnotes.xml": fn_xml,
+            "word/endnotes.xml": en_xml,
+        }
+        converted, manifest = self.run_convert(parts)
+        for part in ("word/footnotes.xml", "word/endnotes.xml"):
+            xml = converted[part].decode()
+            self.assertIn("showingPlcHdr", xml, part)
+            self.assertNotIn("${", xml.replace("${footnote_var}", ""), part)
+        by_tag = {v["tag"]: v for v in manifest["variables"]}
+        self.assertEqual(by_tag["footnote_var"]["occurrences"], 2, "footnote + endnote occurrences merge")
+        parts_seen = {t["part"] for t in manifest["tokenInventory"]}
+        self.assertIn("word/footnotes.xml", parts_seen)
+        self.assertIn("word/endnotes.xml", parts_seen)
+
+    def test_other_parts_preserved_byte_for_byte(self):
+        comments = b"<w:comments><w:comment><w:p><w:r><w:t>${not_converted}</w:t></w:r></w:p></w:comment></w:comments>"
+        parts = {
+            "word/document.xml": doc_xml(para(["${clause}"])),
+            "word/comments.xml": comments,
             "word/styles.xml": b"<w:styles/>",
         }
         converted, _ = self.run_convert(parts)
-        self.assertEqual(converted["word/footnotes.xml"], footnotes)
+        self.assertEqual(converted["word/comments.xml"], comments)
         self.assertEqual(converted["word/styles.xml"], b"<w:styles/>")
 
     def test_conflicting_kinds_across_parts_abort(self):

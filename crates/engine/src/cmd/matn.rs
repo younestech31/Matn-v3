@@ -229,11 +229,27 @@ fn content_base_props(s: &Session, r: &ControlRange) -> CharProps {
     p
 }
 
-/// The body controls tagged `tag`; an error when there are none or any is locked.
+/// Every content control in the document: the body first, then each part
+/// (headers, footers, footnotes, endnotes, text boxes) in part-id order.
+/// Matn variables live in all of these stories alike — the template
+/// converter turns tokens in header/footer/footnote parts into controls too
+/// — so fill, status, the approval gate and the approval freeze all read
+/// this one scan.
+fn all_control_ranges(doc: &Document) -> Vec<ControlRange> {
+    let mut out = doc.control_ranges(StoryRef::Body);
+    let mut ids: Vec<u32> = doc.parts.keys().copied().collect();
+    ids.sort_unstable();
+    for id in ids {
+        out.extend(doc.control_ranges(StoryRef::Part(id)));
+    }
+    out
+}
+
+/// The controls tagged `tag` in any story; an error when there are none or any is locked.
 fn tagged_controls(s: &mut Session, tag: &str) -> Result<Vec<ControlRange>, CmdError> {
-    let ranges: Vec<ControlRange> = s.doc.control_ranges(StoryRef::Body).into_iter().filter(|r| r.control.tag == tag).collect();
+    let ranges: Vec<ControlRange> = all_control_ranges(&s.doc).into_iter().filter(|r| r.control.tag == tag).collect();
     if ranges.is_empty() {
-        return Err(CmdError::Failed(format!("matn: no content control with tag {tag:?} in the document body")));
+        return Err(CmdError::Failed(format!("matn: no content control with tag {tag:?} in the document")));
     }
     if ranges.iter().any(|r| !r.control.lock.can_edit()) {
         s.status = CANT_EDIT.to_string();
@@ -242,7 +258,7 @@ fn tagged_controls(s: &mut Session, tag: &str) -> Result<Vec<ControlRange>, CmdE
     Ok(ranges)
 }
 
-/// Fill every body content control tagged `tag` with `text`, last first so earlier
+/// Fill every content control tagged `tag` (any story) with `text`, last first so earlier
 /// positions stay valid. Returns the count filled and the position after the first
 /// (earliest) filled control, for the caret. The control content IS the value:
 /// nothing is stored anywhere else.
@@ -588,7 +604,7 @@ fn contract_json(c: &office::Contract) -> Value {
 }
 
 fn lock_controls(doc: &mut Document, tags: Option<&HashSet<String>>) {
-    let ranges = doc.control_ranges(StoryRef::Body);
+    let ranges = all_control_ranges(doc);
     for r in &ranges {
         let wanted = tags.is_none_or(|t| t.contains(&r.control.tag));
         if wanted
@@ -600,12 +616,12 @@ fn lock_controls(doc: &mut Document, tags: Option<&HashSet<String>>) {
     }
 }
 
-/// Lock (or unlock) every Matn tafqit field object in the body: a locked field
+/// Lock (or unlock) every Matn tafqit field object in every story: a locked field
 /// is skipped by `references.updateFields`, so the words frozen at approval
 /// cannot be recomputed away afterwards — the cached result is part of the
 /// fingerprinted bytes.
 fn set_tafqit_fields_locked(doc: &mut Document, locked: bool) {
-    let ranges = doc.control_ranges(StoryRef::Body);
+    let ranges = all_control_ranges(doc);
     for r in &ranges {
         let a = r.content_start();
         for path in doc.paths_between(&a, &r.end) {
@@ -623,7 +639,7 @@ fn set_tafqit_fields_locked(doc: &mut Document, locked: bool) {
 }
 
 fn unlock_controls(doc: &mut Document) {
-    let ranges = doc.control_ranges(StoryRef::Body);
+    let ranges = all_control_ranges(doc);
     for r in &ranges {
         if r.control.lock == ControlLock::SdtContentLocked
             && let Some(c) = doc.control_mut(&r.start)
@@ -721,7 +737,7 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
     if s.doc.plain_text(StoryRef::Body).trim().is_empty() {
         return Err(CmdError::Disabled("matn.approve: the document body is empty".into()));
     }
-    let controls = s.doc.control_ranges(StoryRef::Body);
+    let controls = all_control_ranges(&s.doc);
     match manifest {
         Some(manifest) => {
             if manifest.vars.is_empty() {
@@ -1140,7 +1156,7 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
 /// variables still showing their placeholder. Nothing is read from a stored
 /// copy, so a manual edit followed by save/reopen is reflected exactly.
 fn status(s: &mut Session, v: &Value) -> CmdResult {
-    let controls = s.doc.control_ranges(StoryRef::Body);
+    let controls = all_control_ranges(&s.doc);
     let mut variables = serde_json::Map::new();
     let mut unfilled: Vec<String> = Vec::new();
     for r in &controls {
@@ -1712,7 +1728,7 @@ mod tests {
     }
 
     fn no_placeholder_showing(s: &Session) -> bool {
-        s.doc.control_ranges(StoryRef::Body).into_iter().all(|r| !r.control.showing_placeholder)
+        all_control_ranges(&s.doc).into_iter().all(|r| !r.control.showing_placeholder)
     }
 
     /// YOU-209: if the SQLite record cannot be written after the document bytes
@@ -2052,6 +2068,88 @@ mod tests {
         assert_eq!(st["state"], "approved");
         assert_eq!(st["variables"]["name"]["value"].as_str(), Some(TEST_NAME));
         let v = run(&mut s, "matn.verify", json!({"office": dir.join("office.sqlite3"), "path": dir.join("contract.docx")}));
+        assert_eq!(v["valid"], json!(true), "verify: {v}");
+    }
+
+    /// Variables living in headers/footers (the converter turns tokens there
+    /// into controls) are first-class: status inventories them, fill reaches
+    /// them, the manifest gate refuses approval while a mandatory story
+    /// variable is unfilled, and approval locks story controls and tafqit
+    /// fields exactly like body ones.
+    #[test]
+    fn matn_header_footer_variables_fill_gate_and_freeze() {
+        let dir = tmp_dir("stories");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        let header_para = std::sync::Arc::new(wordcraft_doc::Block::Para(wordcraft_doc::Paragraph::with_text("", Default::default())));
+        let header = s.doc.add_part(wordcraft_doc::PartKind::Header, vec![header_para]);
+        s.doc.last_section.headers.default = Some(header);
+        run(&mut s, "caret.set", json!({"pos": s.doc.end_of(StoryRef::Part(header))}));
+        run(&mut s, "text.insert", json!({"text": "مكتب: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "office_name"}));
+        let footer_para = std::sync::Arc::new(wordcraft_doc::Block::Para(wordcraft_doc::Paragraph::with_text("", Default::default())));
+        let footer = s.doc.add_part(wordcraft_doc::PartKind::Footer, vec![footer_para]);
+        s.doc.last_section.footers.default = Some(footer);
+        run(&mut s, "caret.set", json!({"pos": s.doc.end_of(StoryRef::Part(footer))}));
+        run(&mut s, "text.insert", json!({"text": "المبلغ: "}));
+        run(&mut s, "developer.plainText", json!({"tag": "amount_words"}));
+        run(&mut s, "caret.set", json!({"pos": s.doc.end_of(StoryRef::Body)}));
+
+        // Status inventories story variables alongside body ones.
+        let st = run(&mut s, "matn.status", json!({}));
+        assert!(st["variables"]["office_name"].is_object(), "header variable inventoried: {st}");
+        assert!(st["variables"]["amount_words"].is_object(), "footer variable inventoried: {st}");
+        let unfilled = st["unfilled"].as_array().unwrap();
+        assert!(unfilled.iter().any(|u| u == "office_name"), "{st}");
+        assert!(unfilled.iter().any(|u| u == "amount_words"), "{st}");
+
+        // Fill where they live: text in the header, tafqit words in the footer.
+        run(&mut s, "matn.fill", json!({"tag": "office_name", "value": TEST_NAME}));
+        let r = run(&mut s, "matn.setAmount", json!({"tag": "amount_words", "value": "5888.64"}));
+        assert_eq!(r["display"], AMOUNT_WORDS);
+
+        let manifest = json!({"key": "stories", "variables": [
+            {"tag": "amount", "kind": "amount", "mandatory": true},
+            {"tag": "name", "kind": "text", "mandatory": true},
+            {"tag": "date", "kind": "date", "mandatory": true},
+            {"tag": "office_name", "kind": "text", "mandatory": true},
+            {"tag": "amount_words", "kind": "amount", "mandatory": true},
+        ]});
+        let approve_params = json!({"signer": TEST_SIGNER, "office": office, "path": dir.join("contract.docx"), "manifest": manifest});
+
+        // Clearing the footer control by hand blocks the gate even though
+        // every body variable is filled.
+        let fr = s.doc.control_ranges(StoryRef::Part(footer)).into_iter().find(|r| r.control.tag == "amount_words").expect("footer control");
+        let a = fr.content_start();
+        s.doc.delete_range(&a, &fr.end).expect("clear footer control");
+        let err = s.run("matn.approve", &approve_params).unwrap_err();
+        assert!(err.to_string().contains("amount_words"), "gate must name the story variable: {err}");
+
+        // Refill and approve: story controls and the footer tafqit field lock.
+        run(&mut s, "matn.setAmount", json!({"tag": "amount_words", "value": "5888.64"}));
+        let ap = run(&mut s, "matn.approve", approve_params);
+        assert_eq!(ap["state"], "approved");
+        let hr = s.doc.control_ranges(StoryRef::Part(header));
+        assert!(!hr.is_empty() && hr.iter().all(|r| r.control.lock == ControlLock::SdtContentLocked), "header control locked at approval");
+        let fr = s.doc.control_ranges(StoryRef::Part(footer)).into_iter().find(|r| r.control.tag == "amount_words").expect("footer control");
+        let a = fr.content_start();
+        let field_locked = s.doc.paths_between(&a, &fr.end).iter().any(|p| {
+            s.doc.para(a.story, p).is_some_and(|para| para.objects.iter().any(|o| matches!(o, InlineObject::Field { locked: true, .. })))
+        });
+        assert!(field_locked, "footer tafqit field locked at approval");
+        assert!(s.run("matn.fill", &json!({"tag": "office_name", "value": "x"})).is_err());
+
+        // Reopened: the freeze and the locks survive the round trip.
+        let bytes = std::fs::read(dir.join("contract.docx")).unwrap();
+        let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen");
+        let mut s2 = Session::new(doc);
+        let st = run(&mut s2, "matn.status", json!({"office": office}));
+        assert_eq!(st["state"], "approved");
+        let header_locked = s2.doc.parts.iter().filter(|(_, p)| p.kind == wordcraft_doc::PartKind::Header).any(|(id, _)| {
+            s2.doc.control_ranges(StoryRef::Part(*id)).iter().any(|r| r.control.lock == ControlLock::SdtContentLocked)
+        });
+        assert!(header_locked, "header lock persisted in the saved file");
+        let v = run(&mut s2, "matn.verify", json!({"office": office, "path": dir.join("contract.docx")}));
         assert_eq!(v["valid"], json!(true), "verify: {v}");
     }
 

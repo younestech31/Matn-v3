@@ -13,8 +13,9 @@ carry `${name}` tokens, some split across several runs, plus a `${block}` ...
   wrapping the paragraphs between the markers (the titre/clause paragraphs
   keep their own tagged controls inside it);
 * the same conversion runs on every `word/header*.xml` / `word/footer*.xml`
-  part, so tokens in headers and footers become controls too (the
-  `${block}` wrapper exists only in the document part);
+  / `word/footnotes.xml` / `word/endnotes.xml` part, so tokens in headers,
+  footers, footnotes and endnotes become controls too (the `${block}`
+  wrapper exists only in the document part);
 * everything else in the package is preserved byte-for-byte. A variable used
   with different kinds in different parts aborts the conversion instead of
   silently picking one. The original file is never modified.
@@ -471,12 +472,12 @@ def main(argv: list[str]) -> int:
     doc_name = "word/document.xml"
     if doc_name not in names:
         raise ConversionError("no word/document.xml in the package")
-    # The document part first, then every header/footer part: a token in a
-    # header or footer becomes a control exactly like a body token (the
-    # office flow reads header/footer controls too). Any other part (styles,
-    # footnotes, comments...) is preserved byte-for-byte and never inventoried.
+    # The document part first, then every header/footer/footnote/endnote
+    # part: a token in any of them becomes a control exactly like a body
+    # token (the office flow reads controls in every story). Any other part
+    # (styles, comments...) is preserved byte-for-byte and never inventoried.
     part_names = [doc_name] + sorted(
-        n for n in names if re.fullmatch(r"word/(header|footer)\d*\.xml", n)
+        n for n in names if re.fullmatch(r"word/(header|footer|footnotes|endnotes)\d*\.xml", n)
     )
 
     new_parts: dict[str, bytes] = {}
@@ -555,7 +556,7 @@ def main(argv: list[str]) -> int:
         "transformations": [
             "each ${name} data token -> plain-text content control (tag=name, showingPlcHdr, placeholder text = the token)",
             "${block}...${/block} -> one block-level Rich Text content control (tag=block) around the inner paragraphs (document part only)",
-            "header/footer parts converted the same way; all other package parts preserved byte-for-byte",
+            "header/footer/footnote/endnote parts converted the same way; all other package parts preserved byte-for-byte",
         ],
     }
     with open(args.output, "wb") as fh:

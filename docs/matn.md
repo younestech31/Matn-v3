@@ -86,6 +86,10 @@ matn.transition {contractId: "…", to: "INDEXED", …}           # بعد ال�
     `MATN_OFFICE_PATH` أو بجانب الوثيقة: `<stem>.matn.sqlite3`).
   - نقل الوثيقة وحدها (بلا قاعدتها) يُبقيها مقفلة لا قابلة للتحرير،
     وتغيير الخصائص يدويًا لا يُلغي اعتمادًا مسجّلًا في القاعدة أبدًا.
+- متغيرات الترويسات والتذييلات والحواشي والنهايات (head/foot/footnote/endnote)
+  تُملأ بـ`matn.fill`/`matn.setAmount` وتظهر في `matn.status` وتخضع لبوابة
+  الاعتماد وتُقفل عند الاعتماد مثل متغيرات الجسم تمامًا — لا منطقة خارج
+  التجميد.
   - `matn.verify` يحتاج الملف المخزن (`path` أو الوثيقة مفتوحة من ملفها)
     ويعيد `source: "file"`. بلا ملف يرد `valid: false` و`source: "none"` —
     لا يقبل أبدًا بايتات الذاكرة بديلًا عن الملف المعتمد.
@@ -108,7 +112,7 @@ python tools/matn/convert_template.py ORIGINAL.docx OUT.docx MANIFEST.json --key
 python -m unittest discover -s tools/matn -p "test_*.py"
 ```
 
-المحوّل يعالج `word/document.xml` وكل `word/header*.xml`/`word/footer*.xml`،
+المحوّل يعالج `word/document.xml` وكل `word/header*.xml`/`word/footer*.xml`/`word/footnotes.xml`/`word/endnotes.xml`،
 يحفظ باقي الأجزاء بايتًا ببايت، ويرفض صراحةً (لا جزئيًا): صيغ رموز غير
 الأساسية، `if:`/`each:`/`req:`، وتضارب أنواع متغير بين الأجزاء. الناتج دائمًا
 ملف جديد + manifest (سجل التحويل) — الأصل لا يُمسّ (قاعدة AGENTS رقم 8).
