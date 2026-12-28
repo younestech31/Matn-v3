@@ -45,7 +45,10 @@ pub(super) fn inspect_doc(s: &mut Session, v: &Value) -> CmdResult {
             "headers" => {
                 // Every section's slots and the parts, wherever the caret is; the caret may sit in
                 // a header or footer, and `clamp_selection` below moves it out.
-                if crate::cmd::insert::remove_all_headers_footers(&mut s.doc) {
+                // Bound first: the removal has a side effect, so clippy's guard suggestion
+                // (`"headers" if remove_all_headers_footers(..) =>`) would hide it in a pattern test.
+                let cleared = crate::cmd::insert::remove_all_headers_footers(&mut s.doc);
+                if cleared {
                     s.touch();
                 }
             }

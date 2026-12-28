@@ -151,12 +151,8 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::String(f)) => Some(folder_setting("defaultFileLocation", f, true)?),
         Some(_) => return Err(CmdError::Params("`defaultFileLocation` must be a folder path, or auto".into())),
     };
-    let office_workspace_root = match v.get("officeWorkspaceRoot") {
-        None | Some(Value::Null) => None,
-        // The workspace is a local office boundary, not a mapped/network drive or a dialog default.
-        Some(Value::String(f)) => Some(folder_setting("officeWorkspaceRoot", f, true)?),
-        Some(_) => return Err(CmdError::Params("`officeWorkspaceRoot` must be a folder path, or auto".into())),
-    };
+    // The workspace is a local office boundary, not a mapped/network drive or a dialog default.
+    let office_workspace_root = v.get("officeWorkspaceRoot").map(office_workspace_root_param).transpose()?;
     let mut flag_values = Vec::new();
     for (k, f) in flags() {
         if let Some(b) = bool_param(v, k)? {
@@ -313,6 +309,17 @@ fn default_zoom_param(v: &Value) -> Result<Option<wordcraft_doc::Zoom>, CmdError
         _ => v.as_u64().filter(|n| (10..=500).contains(n)).map(|n| Some(Zoom { percent: n as u32, fit: None })).ok_or_else(|| {
             CmdError::Params("`defaultZoom` must be a whole percentage from 10 to 500, onePage, pageWidth, textWidth, document, or null".into())
         }),
+    }
+}
+
+/// The Office Explorer root Matn's `matn.*` commands read: a local folder, `auto`/null clears it.
+/// Kept out of `options` the way `default_zoom_param` is, so the command's own reading stays under
+/// the cognitive-complexity threshold.
+fn office_workspace_root_param(v: &Value) -> Result<Option<String>, CmdError> {
+    match v {
+        Value::Null => Ok(None),
+        Value::String(f) => folder_setting("officeWorkspaceRoot", f, true),
+        _ => Err(CmdError::Params("`officeWorkspaceRoot` must be a folder path, or auto".into())),
     }
 }
 
