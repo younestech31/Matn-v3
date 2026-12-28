@@ -134,6 +134,33 @@ On Windows (CI `windows-latest` is the gate; run locally first if possible):
       `APPLE_*`/notarization/Linux-signing/Flatpak (grep `.github/workflows/`)
 - [ ] Confirm `packaging/` still contains only `windows/`
 
+## Gate scope: the clippy decision (2026-12-28)
+
+Decided on the first synced PR (#29), recorded here so the next sync does not
+re-litigate it:
+
+**Keep the narrow lint gate** — `cargo clippy -p wordcraft-engine
+-p wordcraft-layout --locked --no-deps -- -D warnings` in `.github/workflows/ci.yml`
+— and do **not** adopt upstream's `--workspace --all-targets` gate (or
+`cargo xtask ci` wholesale) inside a sync. Upstream's gate is broad and runs on
+whatever toolchain the `craft-common-actions` suite uses; Matn pins 1.95.0, and
+the 2026-12-28 merge showed that this drift surfaces in clippy first (two
+findings) while the build and `--locked` were already green. A sync PR must answer
+"did upstream break our Windows build?", and a broad lint gate buries that.
+
+Obligation that comes with the decision: **every sync must pass the narrow gate**
+and fix what upstream drift introduced there — #29 did (the `collapsible_match`
+in `cmd/tools/inspect.rs`, and `cognitive_complexity` 31/30 in `cmd/options.rs`,
+both fixed on Matn's side; `options()` now sits at 26/30, so any further
+`file.options` parameter from either side needs a reduction in the same commit).
+
+Broadening the gate is tracked in **`#30`**, which lists what to measure
+(per-crate/per-lint counts under `--all-targets`, upstream-code vs Matn-code
+attribution, CI-minute cost, and whether `cargo xtask ci` is worth adopting now
+that the histories are bridged) and the three acceptable outcomes: adopt broadly
+after a cleanup PR, keep this scope explicitly, or add a non-blocking broad lint
+leg that tightens later (the pattern `Audit (advisories)` already uses).
+
 ## Current deviations from the WordCraft tree
 
 Full list with reasons: `docs/inventory/bootstrap.md` ("Deleted in phase 1" +
