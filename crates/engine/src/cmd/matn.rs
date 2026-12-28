@@ -987,6 +987,20 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
             "matn.approve: `path` (or a document file already open) is required: the fingerprint is recorded over the final saved bytes".into(),
         ));
     };
+    // Refuse to write over a file this session did not open: a mistyped `path`
+    // would otherwise destroy an unrelated document, and its replacement bytes
+    // would become the approved record. `matn.newVersion` refuses any existing
+    // target for the same reason; here the session's own file is the one
+    // legitimate overwrite (approving a draft opened from its path, which the
+    // promotion below rewrites with the frozen bytes). A directory at the path
+    // is not a file (`file_stamp` is `None`): it reaches the write and fails
+    // there, as the recovery tests expect.
+    if crate::io::file_stamp(&target).is_some() && s.path.as_deref() != Some(target.as_path()) {
+        return Err(CmdError::Params(format!(
+            "matn.approve: {} already exists and is not this session's document — refusing to overwrite it (open that file and approve it, or choose a new `path`)",
+            target.display()
+        )));
+    }
 
     // The office identity first, in ONE transaction: the contract (found or
     // created), its terms and parties, and the attestation number are committed
@@ -1822,6 +1836,32 @@ mod tests {
         assert!(s2.doc.settings.protection.is_none());
         // The first approval still verifies.
         assert_eq!(run(&mut s1, "matn.verify", json!({"office": office}))["valid"], true);
+    }
+
+    /// A `path` that already holds someone else's file is never overwritten: the
+    /// approved bytes would replace an unrelated document and become the record.
+    #[test]
+    fn approve_refuses_to_overwrite_a_file_it_did_not_open() {
+        let dir = tmp_dir("approve-overwrite");
+        let office = dir.join("office.sqlite3");
+        let occupied = dir.join("another-contract.docx");
+        std::fs::write(&occupied, b"another contract").unwrap();
+        let mut s = filled_form();
+        let err = s
+            .run(
+                "matn.approve",
+                &json!({"signer": TEST_SIGNER, "office": office, "path": occupied, "type": "acte", "value": "5888.64"}),
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("refusing to overwrite"), "{err}");
+        assert_eq!(std::fs::read(&occupied).unwrap(), b"another contract", "the existing file is untouched");
+        // The session's own file stays the one legitimate overwrite even though it exists.
+        let mut s2 = filled_form();
+        let own = dir.join("own.docx");
+        s2.path = Some(own.clone());
+        std::fs::write(&own, b"an earlier save of this session").unwrap();
+        let ok = run(&mut s2, "matn.approve", json!({"signer": TEST_SIGNER, "office": office, "path": own, "type": "acte", "value": "5888.64"}));
+        assert_eq!(ok["state"], "approved");
     }
 
     /// YOU-209: a DOCX write failure leaves no approval record behind.
