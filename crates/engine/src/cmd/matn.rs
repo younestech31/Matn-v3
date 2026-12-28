@@ -914,8 +914,13 @@ fn approve_finish(
 
     // Promote the pending bytes to the final path atomically (safe_save). If
     // that fails, compensate by deleting the approval record — no record may
-    // stand without its file — and say where the approved bytes are.
-    if let Err(e) = crate::io::write_file(&target.to_string_lossy(), &bytes) {
+    // stand without its file — and say where the approved bytes are. The write
+    // is idempotent (same bytes, atomic replace), so it is retried once: the
+    // realistic failure on Windows is a transient one — a scanner or the search
+    // indexer holding the target for a moment, or the file being open — and
+    // spending that retry here is cheaper than the compensation below.
+    let promoted = crate::io::write_file(&target.to_string_lossy(), &bytes).or_else(|_| crate::io::write_file(&target.to_string_lossy(), &bytes));
+    if let Err(e) = promoted {
         return match db.delete_approval(contract.id, revision, now) {
             Ok(()) => Err(CmdError::Failed(format!(
                 "matn.approve: the final file {} could not be written ({e}); the approval record was rolled back. The pending file at {} holds the approved bytes",
