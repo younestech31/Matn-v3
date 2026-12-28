@@ -2133,9 +2133,10 @@ mod tests {
         assert!(!hr.is_empty() && hr.iter().all(|r| r.control.lock == ControlLock::SdtContentLocked), "header control locked at approval");
         let fr = s.doc.control_ranges(StoryRef::Part(footer)).into_iter().find(|r| r.control.tag == "amount_words").expect("footer control");
         let a = fr.content_start();
-        let field_locked = s.doc.paths_between(&a, &fr.end).iter().any(|p| {
-            s.doc.para(a.story, p).is_some_and(|para| para.objects.iter().any(|o| matches!(o, InlineObject::Field { locked: true, .. })))
-        });
+        let field_locked =
+            s.doc.paths_between(&a, &fr.end).iter().any(|p| {
+                s.doc.para(a.story, p).is_some_and(|para| para.objects.iter().any(|o| matches!(o, InlineObject::Field { locked: true, .. })))
+            });
         assert!(field_locked, "footer tafqit field locked at approval");
         assert!(s.run("matn.fill", &json!({"tag": "office_name", "value": "x"})).is_err());
 
@@ -2145,9 +2146,12 @@ mod tests {
         let mut s2 = Session::new(doc);
         let st = run(&mut s2, "matn.status", json!({"office": office}));
         assert_eq!(st["state"], "approved");
-        let header_locked = s2.doc.parts.iter().filter(|(_, p)| p.kind == wordcraft_doc::PartKind::Header).any(|(id, _)| {
-            s2.doc.control_ranges(StoryRef::Part(*id)).iter().any(|r| r.control.lock == ControlLock::SdtContentLocked)
-        });
+        let header_locked = s2
+            .doc
+            .parts
+            .iter()
+            .filter(|(_, p)| p.kind == wordcraft_doc::PartKind::Header)
+            .any(|(id, _)| s2.doc.control_ranges(StoryRef::Part(*id)).iter().any(|r| r.control.lock == ControlLock::SdtContentLocked));
         assert!(header_locked, "header lock persisted in the saved file");
         let v = run(&mut s2, "matn.verify", json!({"office": office, "path": dir.join("contract.docx")}));
         assert_eq!(v["valid"], json!(true), "verify: {v}");
