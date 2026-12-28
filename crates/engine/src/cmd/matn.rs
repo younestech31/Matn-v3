@@ -18,17 +18,22 @@
 //!   the document with the real Restrict Editing plus `lockEdit`/`lockDelete` on
 //!   the variable controls, and records the attestation in the office SQLite
 //!   sidecar (`mod office`): contract, revision, signer, file path and the
-//!   SHA-256 of the **final saved `.docx` bytes**. The document itself carries
-//!   only `matn.contract_id`, `matn.approval_id`, `matn.signer`,
-//!   `matn.approved_at`, `matn.revision` — never a hash of itself. While approved,
-//!   `Session` refuses every mutation except `matn.newVersion` (see
-//!   `cmd::protect`), and `file.save` does not restamp the frozen document, so
-//!   the fingerprinted bytes are the bytes that ship. `matn.verify` hashes the
-//!   actual file bytes against the SQLite record. That hash is file integrity,
-//!   not a legal digital signature;
+//!   SHA-256 of the **final saved `.docx` bytes**. The freeze is Restrict
+//!   Editing under a password (`password`, or one generated and never stored),
+//!   so Stop Protection in Word demands a secret the file can't supply. The
+//!   document itself carries only `matn.contract_id`, `matn.approval_id`,
+//!   `matn.signer`, `matn.approved_at`, `matn.revision` — never a hash of
+//!   itself. While approved, `Session` refuses every mutation except
+//!   `matn.newVersion` (see `cmd::protect`), and `file.save` does not restamp
+//!   the frozen document, so the fingerprinted bytes are the bytes that ship.
+//!   `matn.verify` hashes the actual file bytes against the SQLite record. That
+//!   hash is file integrity, not a legal digital signature;
 //! - `matn.newVersion` never unfreezes the approved original: it transforms a
 //!   clone (attestation cleared, revision + 1, controls unlocked, protection
-//!   lifted), writes it as a **new working copy file**, and adopts the clone.
+//!   lifted), writes it as a **new working copy file**, and adopts the clone. It
+//!   first re-hashes the approved file on disk and refuses a base that no longer
+//!   matches the recorded fingerprint (or cannot be read) — a revision never
+//!   starts from bytes the office did not approve.
 //!   The approved file on disk and its SQLite approval record are untouched, so
 //!   the previous revision still verifies;
 //! - the office lifecycle (the reference's nine states and gates) lives in the
@@ -77,7 +82,7 @@ const CANT_EDIT: &str = "The contents of this content control can't be edited.";
 pub fn specs() -> Vec<CommandSpec> {
     const FILL: &str = r#"{"tag": string, "value": string}"#;
     const SET_AMOUNT: &str = r#"{"tag": string, "value": string | number, "kind"?: "amount" | "area" | "count" | "date" | "year", "case"?: "nom" | "gen", "currency"?: string (phase 2 fixed: only the default Algerian dinar is accepted), "withNumbers"?: bool (false is refused: tafqit fields always show the words with the digits)}"#;
-    const APPROVE: &str = r#"{"signer"?: string, "office"?: string (SQLite path), "path"?: string (approved file to write), "contractId"?: string, "type"?: string, "value"?: string | number (authorized value), "parties"?: [{"name": string, "role"?: string}], "manifestPath"?: string, "manifest"?: object}"#;
+    const APPROVE: &str = r#"{"signer"?: string, "office"?: string (SQLite path), "path"?: string (approved file to write), "contractId"?: string, "type"?: string, "value"?: string | number (authorized value), "parties"?: [{"name": string, "role"?: string}], "manifestPath"?: string, "manifest"?: object, "password"?: string (the Restrict Editing password recorded in the frozen file; generated and not stored when omitted)}"#;
     const NEW_VERSION: &str = r#"{"path"?: string (new working copy), "office"?: string}"#;
     vec![
         CommandSpec::new("matn.fill", "Matn: Fill Variable", LOC, fill).params(FILL).when(not_approved),
@@ -911,6 +916,29 @@ fn approve_gate(s: &Session, manifest: Option<&Manifest>) -> Result<Option<HashS
     }
 }
 
+/// A Restrict Editing password for an approval whose caller gave none: 32 hex
+/// characters (128 bits — beyond guessing in Word's dialog, and inside the 255
+/// that `check_password` allows) drawn from the OS-seeded hasher keys
+/// ([`std::collections::hash_map::RandomState`]), so no password dependency is
+/// added and nothing about it is stored. Word asks for it before it will lift the
+/// protection, so an approved file cannot be unlocked by whoever merely opens it;
+/// the way forward is a new revision ([`new_version`]), not an edit to the
+/// approved bytes.
+fn generated_password() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let mut out = String::with_capacity(32);
+    for round in 0..8u32 {
+        let mut hasher = RandomState::new().build_hasher();
+        hasher.write_u32(round);
+        hasher.write_u128(nanos);
+        hasher.write_u32(std::process::id());
+        out.push_str(&format!("{:04x}", hasher.finish() as u16));
+    }
+    out
+}
+
 /// The freeze/write/record/promote tail of `matn.approve`, split out so the
 /// caller can restore the session untouched on any failure. Returns the
 /// SHA-256 of the final file bytes and the recorded approval.
@@ -927,9 +955,12 @@ fn approve_finish(
     target: &Path,
     pending: &Path,
     manifest_sha256: &str,
+    password: &str,
 ) -> Result<(String, office::Approval), CmdError> {
-    // Freeze, then stamp the attestation identity (never the hash).
-    s.run("review.restrict", &json!({"mode": "readOnly"}))?;
+    // Freeze under a password, then stamp the attestation identity (never the
+    // hash): "Stop Protection" in Word demands it, so a frozen file cannot be
+    // opened, unlocked and edited by anyone with the bytes alone.
+    s.run("review.restrict", &json!({"mode": "readOnly", "password": password}))?;
     lock_controls(&mut s.doc, lock_tags);
     // Freeze the tafqit fields too: `references.updateFields` skips locked
     // fields, so the words in the fingerprinted bytes cannot drift afterwards.
@@ -1030,6 +1061,7 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
         }
     };
     let now = super::now_iso();
+    let password = p::str(v, "password").filter(|p| !p.is_empty()).map(str::to_string).unwrap_or_else(generated_password);
     let revision = revision_of(s);
     let value_cents = value_cents_param(v)?;
     let parties = parse_parties(v)?;
@@ -1104,7 +1136,8 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     let pending = pending_path(&target);
     crate::file_access::check_write(&target.to_string_lossy()).map_err(CmdError::Failed)?;
     let snapshot = (s.doc.clone(), s.path.clone(), s.dirty);
-    let outcome = approve_finish(s, &mut db, &contract, &number, revision, &signer, &now, lock_tags.as_ref(), &target, &pending, &manifest_sha256);
+    let outcome =
+        approve_finish(s, &mut db, &contract, &number, revision, &signer, &now, lock_tags.as_ref(), &target, &pending, &manifest_sha256, &password);
     let (hash, approval) = match outcome {
         Ok(done) => done,
         Err(e) => {
@@ -1132,6 +1165,9 @@ fn approve(s: &mut Session, v: &Value) -> CmdResult {
     if !manifest_sha256.is_empty() {
         out["manifestSha256"] = json!(manifest_sha256);
     }
+    // The freeze is password-protected: say so, without echoing a generated
+    // password (it is not stored anywhere — a new revision is the way forward).
+    out["passwordProtected"] = json!(true);
     Ok(out)
 }
 
@@ -1225,6 +1261,32 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
                 db_path.display()
             ))
         })?;
+        // The new revision starts from the bytes the office approved: a file
+        // edited or replaced outside the app must not become the base of
+        // revision N+1 while its record still claims the old fingerprint. The
+        // check runs before anything is written, so a refusal changes nothing.
+        let approved = db.approval_for(contract.id, revision_of(s)).map_err(CmdError::Failed)?.ok_or_else(|| {
+            CmdError::Failed(format!(
+                "matn.newVersion: the office record holds no approval for revision {} of {}",
+                revision_of(s),
+                contract.reference
+            ))
+        })?;
+        let approved_file = PathBuf::from(&approved.file_path);
+        match file_matches(Some(&approved_file), &approved.sha256) {
+            Some(true) => {}
+            verdict => {
+                let what = if verdict == Some(false) {
+                    "no longer matches its recorded fingerprint"
+                } else {
+                    "cannot be read to confirm its recorded fingerprint"
+                };
+                return Err(CmdError::Disabled(format!(
+                    "matn.newVersion: the approved file at {} {what} — the new revision must start from the approved bytes (restore that file, or open the changed one and approve it as a revision)",
+                    approved_file.display()
+                )));
+            }
+        }
         linked = Some((db, contract.id));
     }
     if let Some(path) = &target {
@@ -2071,6 +2133,84 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("extra"), "err names the undeclared control: {err}");
         assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "drafted");
+    }
+
+    /// Does the document's protection hash accept `password`?
+    fn password_accepted(hash: &[(String, String)], password: &str) -> bool {
+        matches!(wordcraft_docx::check_protection_password(hash, password), wordcraft_docx::PasswordCheck::Correct)
+    }
+
+    /// The freeze is Restrict Editing **with a password**: Word asks for it
+    /// before it will lift the protection, so the approved file cannot be
+    /// unlocked by whoever merely opens it.
+    #[test]
+    fn approve_protects_the_frozen_file_with_a_password() {
+        let dir = tmp_dir("approve-password");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("contract.docx");
+        let mut s = filled_form();
+        let ap = run(&mut s, "matn.approve", json!({"signer": TEST_SIGNER, "office": office, "path": docx, "password": "Matn-2026!"}));
+        assert_eq!(ap["passwordProtected"], true);
+        assert_eq!(s.doc.settings.protection.as_deref(), Some("readOnly"));
+        assert!(password_accepted(&s.doc.settings.protect_hash, "Matn-2026!"), "the freeze takes the given password");
+        // The bytes on disk carry the same hash: reopening the frozen file keeps it locked.
+        let bytes = std::fs::read(&docx).unwrap();
+        let doc = crate::io::open_bytes("contract.docx", &bytes).expect("reopen the approved file");
+        assert_eq!(doc.settings.protection.as_deref(), Some("readOnly"));
+        assert!(password_accepted(&doc.settings.protect_hash, "Matn-2026!"), "the saved file keeps the password");
+        assert!(!password_accepted(&doc.settings.protect_hash, "Matn-2025!"), "a wrong password is refused");
+    }
+
+    /// Without a `password` the freeze still gets one, generated and never
+    /// stored: the approved file cannot be unprotected, and the way forward is a
+    /// new revision — the fingerprint of the bytes stays valid either way.
+    #[test]
+    fn approve_generates_a_freeze_password_when_none_is_given() {
+        let dir = tmp_dir("approve-generated-password");
+        let office = dir.join("office.sqlite3");
+        let docx = dir.join("contract.docx");
+        let mut s = filled_form();
+        let ap = approve_form(&mut s, &dir);
+        assert_eq!(ap["passwordProtected"], true);
+        assert!(!s.doc.settings.protect_hash.is_empty(), "the freeze carries a password hash");
+        assert!(!password_accepted(&s.doc.settings.protect_hash, ""), "an empty password must not lift it");
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office, "path": docx}))["valid"], true, "the password changes no fingerprint");
+    }
+
+    /// The new revision starts from the approved bytes: a file edited outside the
+    /// app is refused as a base, loudly, and nothing is written.
+    #[test]
+    fn new_version_refuses_a_tampered_approved_file() {
+        let dir = tmp_dir("newver-tampered");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        let r1 = dir.join("contract.docx");
+        let mut tampered = std::fs::read(&r1).unwrap();
+        tampered.push(b' ');
+        std::fs::write(&r1, &tampered).unwrap();
+        let r2 = dir.join("contract-R2.docx");
+        let err = s.run("matn.newVersion", &json!({"office": office, "path": r2})).unwrap_err();
+        assert!(err.to_string().contains("recorded fingerprint"), "err: {err}");
+        assert!(!r2.exists(), "no copy is written from unapproved bytes");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "approved");
+        assert_eq!(run(&mut s, "matn.verify", json!({"office": office, "path": r1}))["valid"], false, "the tampered file no longer verifies");
+    }
+
+    /// A missing approved file is not a base either: its fingerprint cannot be
+    /// confirmed, so the revision is refused instead of derived from guesswork.
+    #[test]
+    fn new_version_refuses_a_missing_approved_file() {
+        let dir = tmp_dir("newver-missing");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        approve_form(&mut s, &dir);
+        std::fs::remove_file(dir.join("contract.docx")).unwrap();
+        let r2 = dir.join("contract-R2.docx");
+        let err = s.run("matn.newVersion", &json!({"office": office, "path": r2})).unwrap_err();
+        assert!(err.to_string().contains("cannot be read"), "err: {err}");
+        assert!(!r2.exists(), "nothing is written when the base cannot be confirmed");
+        assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "approved");
     }
 
     /// A manifest for the three controls of [`filled_form`], mandatory.
