@@ -913,6 +913,7 @@ fn approve_finish(
     lock_tags: Option<&HashSet<String>>,
     target: &Path,
     pending: &Path,
+    manifest_sha256: &str,
 ) -> Result<(String, office::Approval), CmdError> {
     // Freeze, then stamp the attestation identity (never the hash).
     s.run("review.restrict", &json!({"mode": "readOnly"}))?;
@@ -944,7 +945,7 @@ fn approve_finish(
     // record failure leaves only the recoverable pending file behind, never a
     // final approved-labelled file without its record.
     let approval = db
-        .record_approval(contract.id, revision, number, &hash, &target.to_string_lossy(), signer, now)
+        .record_approval(contract.id, revision, number, &hash, manifest_sha256, &target.to_string_lossy(), signer, now)
         .map_err(|e| {
             CmdError::Failed(format!(
                 "matn.approve: the office record could not be written ({e}); nothing was approved. The pending file at {} was not promoted — retry the approval or remove it",
@@ -1332,6 +1333,7 @@ fn status(s: &mut Session, v: &Value) -> CmdResult {
                                 "number": approval.number,
                                 "revision": approval.revision,
                                 "sha256": approval.sha256,
+                                "manifestSha256": approval.manifest_sha256,
                                 "filePath": approval.file_path,
                                 "signer": approval.signer,
                                 "approvedAt": approval.approved_at,
@@ -1431,6 +1433,7 @@ fn verify(s: &mut Session, v: &Value) -> CmdResult {
         "valid": computed == approval.sha256,
         "stored": approval.sha256,
         "computed": computed,
+        "manifestSha256": approval.manifest_sha256,
         "source": "file",
         "approvalId": approval.number,
         "contractId": contract.reference,
@@ -1525,7 +1528,17 @@ fn office_status(s: &mut Session, v: &Value) -> CmdResult {
             let approvals: Vec<Value> = db
                 .approvals(contract.id).map_err(CmdError::Failed)?
                 .into_iter()
-                .map(|a| json!({"number": a.number, "revision": a.revision, "sha256": a.sha256, "filePath": a.file_path, "signer": a.signer, "approvedAt": a.approved_at}))
+                .map(|a| {
+                    json!({
+                        "number": a.number,
+                        "revision": a.revision,
+                        "sha256": a.sha256,
+                        "manifestSha256": a.manifest_sha256,
+                        "filePath": a.file_path,
+                        "signer": a.signer,
+                        "approvedAt": a.approved_at,
+                    })
+                })
                 .collect();
             let audit: Vec<Value> = db
                 .audit_trail(contract.id, 50)
