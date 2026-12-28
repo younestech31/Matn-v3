@@ -1554,7 +1554,7 @@ fn office_status(s: &mut Session, v: &Value) -> CmdResult {
                         "manifestSha256": a.manifest_sha256,
                         "filePath": a.file_path,
                         "signer": a.signer,
-                        "approvedAt": a.approved_at
+                        "approvedAt": a.approved_at,
                     })
                 })
                 .collect();
