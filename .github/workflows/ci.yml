@@ -78,6 +78,56 @@ jobs:
       - name: Run Office Workspace root-setting test
         run: cargo test --locked -p wordcraft-engine --lib cmd::options::tests::office_workspace_root_accepts_existing_local_folder_and_rejects_relative_path
 
+  # The whole workspace's test targets, not the Matn slice the `check` job runs.
+  # A change in one crate is proved against every other crate's tests, including
+  # the ones no targeted step names. Verification only, like every job here, and
+  # Windows-only for the same reason (docs/inventory/bootstrap.md).
+  suite:
+    name: Full suite (windows-latest)
+    runs-on: windows-latest
+    # The workspace is 16 crates plus the app and the CLI: a cold build of the
+    # test targets is the long pole, and the tests run on top of it.
+    timeout-minutes: 180
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: 1.95.0
+          components: rustfmt, clippy
+      # Its own cache family (`shared-key`): the `check` job keeps the entry its
+      # slice warmed and the two never evict each other. Same policy otherwise —
+      # restored always, saved from main only and on failure.
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: suite
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      # `--lib --bins --tests` is the set `cargo xtask test` builds (examples are
+      # not run: nothing links them). `--no-fail-fast` reports every failing target
+      # in one run; the job itself still fails on any of them.
+      - name: Test the workspace (libs, bins, integration tests)
+        run: cargo test --locked --workspace --lib --bins --tests --no-fail-fast
+      # nextest does not run doctests, and the test targets above do not either.
+      - name: Doctests
+        run: cargo test --locked --workspace --doc
+      # The interface audit's missing-translation report prints only under
+      # `--nocapture`; inside the step above it runs hidden. It never fails the
+      # build: a missing translation is a report, not a defect of this change.
+      - name: Missing-translation report (interface audit)
+        run: cargo test --locked -p wordcraft-ui-egui --lib -- --exact i18n::audit::untranslated_interface_text --nocapture
+
   # Supply-chain audit: advisories in the locked dependency tree (the workspace
    # carries git-fork patches, so this is not theoretical). This job is a
    # non-Windows *tooling* leg only — it builds and ships nothing. It is

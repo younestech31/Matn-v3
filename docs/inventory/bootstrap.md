@@ -195,3 +195,28 @@ issue jobs, including a `schedule:` trigger that auto-merged into `on:` before
 the file was restored). No new packaging/, apps/wordcraft-web/, docs/brand/ or
 sonar paths returned. New upstream app sources (`apps/wordcraft/src/first_theme.rs`,
 `start_failure.rs`) are kept — they belong to the Windows app we ship.
+
+## Full suite in CI (2026-12-28): a second job, measured
+
+`ci.yml` now has a `suite` job beside `check`: `cargo test --workspace --lib
+--bins --tests --no-fail-fast`, then the doctests, then the interface audit's
+missing-translation report under `--nocapture`. Until this job the workflow ran
+only the Matn slice, the tafqit goldens, the explorer/office-root slices and the
+converter tests: a change could pass CI while breaking another crate's tests.
+
+Two consequences, recorded rather than implied:
+
+- `check` keeps its name (`Check (windows-latest)`) and its slice, so the
+  required-status-check target in YOU-212 is unchanged and no aggregator job is
+  needed. The full suite is its own job because it cannot fit in `check`'s
+  budget: a cold `--all-targets` build of 16 crates plus the app and the CLI is
+  the long pole (`timeout-minutes: 180`).
+- The `suite` job is visible on every pull request but is not a *required*
+  check yet: that lives in the repository's branch protection, which the
+  automation token cannot read or write (HTTP 403). Adding it there — or, with
+  `check`'s name kept, adding it as a second required context — is a settings
+  step for the maintainer, not a workflow change.
+
+The `suite` job keeps its own rust-cache family (`shared-key: suite`), so it and
+`check` never evict each other's dependency artifacts under the same policy
+(restored always, saved from `main` and on failure).
