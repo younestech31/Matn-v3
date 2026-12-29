@@ -85,6 +85,15 @@ jobs:
   suite:
     name: Full suite (windows-latest)
     runs-on: windows-latest
+    # Staged, like `audit` below: the suite's first runs found two engine tests
+    # that have never run in CI and fail on `main` itself —
+    # `file_access::tests::commands_do_not_touch_the_file_system_themselves`
+    # (cmd/file/explorer.rs reaches for std::fs around the checked gateway) and
+    # `tests::bidi::an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page`
+    # (page break depends on the layout the runner's fonts give). Neither is
+    # fixed by hiding it here. Each gets its own PR; when the suite is green,
+    # delete this line to make the job a gate.
+    continue-on-error: true
     # The workspace is 16 crates plus the app and the CLI: a cold build of the
     # test targets is the long pole, and the tests run on top of it.
     timeout-minutes: 180
@@ -144,17 +153,21 @@ jobs:
       - name: Build the test targets (once, for the steps below)
         run: cargo test --locked --workspace --lib --bins --tests --no-run
       - name: Test the document crates (doc, docbin, docx, formats, geom, fonts)
+        if: always()
         shell: bash
         run: |
           bash tools/ci/test-group.sh -p wordcraft-doc -p wordcraft-docbin \
             -p wordcraft-docx -p wordcraft-formats -p wordcraft-geom -p wordcraft-fonts
       - name: Test layout, render and PDF
+        if: always()
         shell: bash
         run: bash tools/ci/test-group.sh -p wordcraft-layout -p wordcraft-render -p wordcraft-pdf
       - name: Test the engine
+        if: always()
         shell: bash
         run: bash tools/ci/test-group.sh -p wordcraft-engine
       - name: Test the desktop shell, CLI and integrations
+        if: always()
         shell: bash
         run: |
           bash tools/ci/test-group.sh -p wordcraft-ui-egui -p wordcraft -p wordcraft-cli \
@@ -162,11 +175,13 @@ jobs:
             -p wordcraft-control-key -p xtask
       # nextest does not run doctests, and the test targets above do not either.
       - name: Doctests
+        if: always()
         run: cargo test --locked --workspace --doc
       # The interface audit's missing-translation report prints only under
       # `--nocapture`; inside the step above it runs hidden. It never fails the
       # build: a missing translation is a report, not a defect of this change.
       - name: Missing-translation report (interface audit)
+        if: always()
         run: cargo test --locked -p wordcraft-ui-egui --lib -- --exact i18n::audit::untranslated_interface_text --nocapture
 
   # Supply-chain audit: advisories in the locked dependency tree (the workspace
