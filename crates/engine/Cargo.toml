@@ -49,7 +49,7 @@ getrandom = { workspace = true }
 # Matn office sidecar (`cmd/matn/office.rs`): the local SQLite store for contracts,
 # parties, approvals and audit. Bundled amalgamation (no system SQLite needed);
 # Windows desktop is the product target, so the web build stubs it out.
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 # Language packs (CP4.3): downloaded, verified and unpacked by the suite's font store.
 craft-font-store = { workspace = true }
 craft-font-catalog = { workspace = true }
