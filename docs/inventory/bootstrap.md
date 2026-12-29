@@ -198,11 +198,18 @@ sonar paths returned. New upstream app sources (`apps/wordcraft/src/first_theme.
 
 ## Full suite in CI (2026-12-28): a second job, measured
 
-`ci.yml` now has a `suite` job beside `check`: `cargo test --workspace --lib
---bins --tests --no-fail-fast`, then the doctests, then the interface audit's
+`ci.yml` now has a `suite` job beside `check`: it builds every test target once
+(`--workspace --lib --bins --tests --no-run`), then runs them a crate group at a
+time (`tools/ci/test-group.sh`), then the doctests, then the interface audit's
 missing-translation report under `--nocapture`. Until this job the workflow ran
 only the Matn slice, the tafqit goldens, the explorer/office-root slices and the
 converter tests: a change could pass CI while breaking another crate's tests.
+
+The first run of the job (`52396345585`, 63 min on the test step) failed without
+saying where: a step's raw log lives behind GitHub's blob storage, which the
+automation token cannot fetch. Hence the group split (the job's step list names
+the group) and `tools/ci/test-group.sh` publishing the failing test names as
+`::error::` annotations, which the check-run API does return.
 
 Two consequences, recorded rather than implied:
 

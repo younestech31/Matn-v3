@@ -115,10 +115,29 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
       # `--lib --bins --tests` is the set `cargo xtask test` builds (examples are
-      # not run: nothing links them). `--no-fail-fast` reports every failing target
-      # in one run; the job itself still fails on any of them.
-      - name: Test the workspace (libs, bins, integration tests)
-        run: cargo test --locked --workspace --lib --bins --tests --no-fail-fast
+      # not run: nothing links them). One build step, then a step per crate group:
+      # the job's own step list says which group broke, and tools/ci/test-group.sh
+      # publishes the failing test names as annotations (the raw log sits behind
+      # blob storage, annotations are readable from the check-run API).
+      - name: Build the test targets (once, for the steps below)
+        run: cargo test --locked --workspace --lib --bins --tests --no-run
+      - name: Test the document crates (doc, docbin, docx, formats, geom, fonts)
+        shell: bash
+        run: |
+          bash tools/ci/test-group.sh -p wordcraft-doc -p wordcraft-docbin \
+            -p wordcraft-docx -p wordcraft-formats -p wordcraft-geom -p wordcraft-fonts
+      - name: Test layout, render and PDF
+        shell: bash
+        run: bash tools/ci/test-group.sh -p wordcraft-layout -p wordcraft-render -p wordcraft-pdf
+      - name: Test the engine
+        shell: bash
+        run: bash tools/ci/test-group.sh -p wordcraft-engine
+      - name: Test the desktop shell, CLI and integrations
+        shell: bash
+        run: |
+          bash tools/ci/test-group.sh -p wordcraft-ui-egui -p wordcraft -p wordcraft-cli \
+            -p wordcraft-mcp -p wordcraft-zotero -p wordcraft-validate \
+            -p wordcraft-control-key -p xtask
       # nextest does not run doctests, and the test targets above do not either.
       - name: Doctests
         run: cargo test --locked --workspace --doc
