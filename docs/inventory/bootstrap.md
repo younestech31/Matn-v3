@@ -211,13 +211,16 @@ automation token cannot fetch. Hence the group split (the job's step list names
 the group) and `tools/ci/test-group.sh` publishing the failing test names as
 `::error::` annotations, which the check-run API does return.
 
-The job is staged like `audit` below (`continue-on-error: true`) until the two
-engine tests it found are fixed, each in its own PR:
+The job is staged like `audit` below (`continue-on-error: true`) until the engine
+tests it found are fixed, each in its own PR:
 
 - `file_access::tests::commands_do_not_touch_the_file_system_themselves` — a real
-  leak the test exists to catch: `crates/engine/src/cmd/file/explorer.rs` calls
+  leak the test exists to catch: `crates/engine/src/cmd/file/explorer.rs` called
   `std::fs::canonicalize` in three production sites, around `crate::io`'s root
-  checks.
+  checks and before them. Fixed by moving the resolution into the gateway
+  (`crate::io::resolve_readable`, `crate::io::entry_resolves_inside`), which
+  resolves first and then asks the roots about the resolved path — the location
+  that actually gets listed. Off this list once that PR lands.
 - `tests::bidi::an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page`
   — the assertion is about which page a line lands on, and the page break follows
   the fonts the runner resolves; it has never run in CI either.
