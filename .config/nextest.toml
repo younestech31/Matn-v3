@@ -1,8 +1,8 @@
 # Minimum cargo-nextest for this repository: GHSA-vc25-qg58-w57c is fixed in 0.9.150, so an
 # older nextest refuses to run (exit 92 REQUIRED_VERSION_NOT_MET). The floor is enforced by this
 # file wherever nextest runs — `cargo xtask test` and `cargo xtask ci`. The GitHub workflow does
-# not run nextest yet (it selects individual `cargo test` targets in .github/workflows/ci.yml);
-# until it does, these overrides are exercised locally only.
+# not run nextest yet: `ci.yml` runs the full suite with plain `cargo test` (the `suite` job), so
+# these overrides are exercised locally only until it switches.
 nextest-version = "0.9.150"
 
 # `cargo xtask test` and `cargo xtask ci`. The interface audit takes minutes in one test, so it starts

@@ -78,6 +78,115 @@ jobs:
       - name: Run Office Workspace root-setting test
         run: cargo test --locked -p wordcraft-engine --lib cmd::options::tests::office_workspace_root_accepts_existing_local_folder_and_rejects_relative_path
 
+  # The whole workspace's test targets, not the Matn slice the `check` job runs.
+  # A change in one crate is proved against every other crate's tests, including
+  # the ones no targeted step names. Verification only, like every job here, and
+  # Windows-only for the same reason (docs/inventory/bootstrap.md).
+  suite:
+    name: Full suite (windows-latest)
+    runs-on: windows-latest
+    # Staged, like `audit` below: the suite's first runs found two engine tests
+    # that have never run in CI and fail on `main` itself —
+    # `file_access::tests::commands_do_not_touch_the_file_system_themselves`
+    # (cmd/file/explorer.rs reaches for std::fs around the checked gateway) and
+    # `tests::bidi::an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page`
+    # (page break depends on the layout the runner's fonts give). Neither is
+    # fixed by hiding it here. Each gets its own PR; when the suite is green,
+    # delete this line to make the job a gate.
+    continue-on-error: true
+    # Measured on run 52496683404 (main's cache not yet warm, so every target
+    # built from scratch): build 73 min, document crates 19, layout/render/PDF 7,
+    # engine 24, desktop shell + CLI + integrations 46, doctests 3. The first
+    # timeout of 180 cut the last step; 300 leaves room for a cold run, and a
+    # warm one (deps restored from main) lands well inside it.
+    timeout-minutes: 300
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        uses: step-security/dtolnay-rust-toolchain@b359fd585504ce357228f3cd44e1f2b184083459 # v1.0.1
+        with:
+          toolchain: 1.95.0
+          components: rustfmt, clippy
+      # Its own cache family (`shared-key`): the `check` job keeps the entry its
+      # slice warmed and the two never evict each other. Same policy otherwise —
+      # restored always, saved from main only and on failure.
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: suite
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      # The Language data (spelling word lists, hyphenation patterns, interface
+      # translations) is a build input from craft-i18n, pinned in craft-i18n.rev
+      # and optional for `cargo check` (AGENTS.md). The proofing and hyphenation
+      # tests assert what it carries — without it they fail, or skip themselves
+      # through `no_language_data` — so the suite is built with it, at the pinned
+      # commit, and `CRAFT_I18N_REQUIRED=1` makes a missing checkout a build error
+      # instead of a silently English-only build.
+      - name: Read the pinned Language-data commit
+        shell: bash
+        run: echo "CRAFT_I18N_SHA=$(tr -d '[:space:]' < craft-i18n.rev)" >> "$GITHUB_ENV"
+      - name: Check out the Language data (craft-i18n)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ env.CRAFT_I18N_SHA }}
+          path: craft-i18n
+          persist-credentials: false
+      - name: Use the Language data
+        shell: bash
+        run: |
+          echo "CRAFT_I18N_DIR=${GITHUB_WORKSPACE}/craft-i18n" >> "$GITHUB_ENV"
+          echo "CRAFT_I18N_REQUIRED=1" >> "$GITHUB_ENV"
+      # `--lib --bins --tests` is the set `cargo xtask test` builds (examples are
+      # not run: nothing links them). One build step, then a step per crate group:
+      # the job's own step list says which group broke, and tools/ci/test-group.sh
+      # publishes the failing test names as annotations (the raw log sits behind
+      # blob storage, annotations are readable from the check-run API).
+      - name: Build the test targets (once, for the steps below)
+        run: cargo test --locked --workspace --lib --bins --tests --no-run
+      - name: Test the document crates (doc, docbin, docx, formats, geom, fonts)
+        if: always()
+        shell: bash
+        run: |
+          bash tools/ci/test-group.sh -p wordcraft-doc -p wordcraft-docbin \
+            -p wordcraft-docx -p wordcraft-formats -p wordcraft-geom -p wordcraft-fonts
+      - name: Test layout, render and PDF
+        if: always()
+        shell: bash
+        run: bash tools/ci/test-group.sh -p wordcraft-layout -p wordcraft-render -p wordcraft-pdf
+      - name: Test the engine
+        if: always()
+        shell: bash
+        run: bash tools/ci/test-group.sh -p wordcraft-engine
+      - name: Test the desktop shell, CLI and integrations
+        if: always()
+        shell: bash
+        run: |
+          bash tools/ci/test-group.sh -p wordcraft-ui-egui -p wordcraft -p wordcraft-cli \
+            -p wordcraft-mcp -p wordcraft-zotero -p wordcraft-validate \
+            -p wordcraft-control-key -p xtask
+      # nextest does not run doctests, and the test targets above do not either.
+      - name: Doctests
+        if: always()
+        run: cargo test --locked --workspace --doc
+      # The interface audit's missing-translation report prints only under
+      # `--nocapture`; inside the step above it runs hidden. It never fails the
+      # build: a missing translation is a report, not a defect of this change.
+      - name: Missing-translation report (interface audit)
+        if: always()
+        run: cargo test --locked -p wordcraft-ui-egui --lib -- --exact i18n::audit::untranslated_interface_text --nocapture
+
   # Supply-chain audit: advisories in the locked dependency tree (the workspace
    # carries git-fork patches, so this is not theoretical). This job is a
    # non-Windows *tooling* leg only — it builds and ships nothing. It is

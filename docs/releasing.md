@@ -53,8 +53,10 @@ There are no `APPLE_*`, notarization, Linux-signing, or Flathub secrets or jobs.
 
 ## Automation in this phase
 
-- `.github/workflows/ci.yml` — `windows-latest` only: format check and
-  `cargo check -p wordcraft -p wordcraft-cli`. Verification only; publishes nothing.
+- `.github/workflows/ci.yml` — `windows-latest` only: format check,
+  `cargo check -p wordcraft -p wordcraft-cli`, the Matn/clippy/converter gates,
+  and a `suite` job that tests the whole workspace (`--lib --bins --tests` plus
+  doctests). Verification only; publishes nothing.
 - `.github/workflows/packaging-lint.yml` — `windows-latest` only: WiX installer
   policy fixtures. Publishes nothing.
 
