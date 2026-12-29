@@ -970,6 +970,26 @@ pub fn list_dir(path: &std::path::Path, max: usize) -> Result<(Vec<DirEntry>, bo
     Ok((out, false))
 }
 
+/// The absolute, link-free form of `path` — and the gateway's verdict on *that* location.
+///
+/// What a caller lists or reads is the target, not the spelling it was handed: a link inside the
+/// workspace can lead out of it, so the roots are asked about the resolved path. Resolving a path
+/// reads no content.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn resolve_readable(path: &str) -> Result<std::path::PathBuf, String> {
+    let resolved = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
+    crate::file_access::check_read(&resolved.to_string_lossy())?;
+    Ok(resolved)
+}
+
+/// Whether a folder entry at `path` still resolves inside `root` (already resolved) and somewhere
+/// the gateway allows reading: a link below the workspace that leads out of it is not offered.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn entry_resolves_inside(path: &std::path::Path, root: &std::path::Path) -> bool {
+    std::fs::canonicalize(path)
+        .is_ok_and(|resolved| resolved.starts_with(root) && crate::file_access::check_read(&resolved.to_string_lossy()).is_ok())
+}
+
 /// The title in the core properties of the Word package at `path` (a file of at most `max_file`
 /// bytes; at most `max_part` bytes of the part are read), inside the automation read root.
 #[cfg(not(target_arch = "wasm32"))]

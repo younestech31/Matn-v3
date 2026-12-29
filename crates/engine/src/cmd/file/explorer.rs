@@ -61,12 +61,10 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         if directory_path.strip_prefix(root_path).is_ok_and(|relative| relative.components().any(|part| part == Component::ParentDir)) {
             return Err(CmdError::Params("directory path cannot contain parent-directory segments".into()));
         }
-        crate::file_access::check_read(root).map_err(CmdError::Failed)?;
-        crate::file_access::check_read(path).map_err(CmdError::Failed)?;
-
-        // Canonicalize both paths before listing: lexical `..` segments and links
-        // must not let the File explorer leave its explicitly configured workspace.
-        let root = std::fs::canonicalize(root_path).map_err(|e| CmdError::Failed(format!("{}: {e}", Path::new(root).display())))?;
+        // Resolve both paths before listing: lexical `..` segments and links must not let the
+        // File explorer leave its configured workspace, and the gateway is asked about the
+        // resolved location — that is what gets listed.
+        let root = crate::io::resolve_readable(root).map_err(CmdError::Failed)?;
         if !root.is_dir() {
             return Err(CmdError::Params("workspace root must be a directory".into()));
         }
@@ -74,15 +72,15 @@ pub(super) fn list_directory(_session: &mut Session, params: &Value) -> CmdResul
         if is_network_location(&root_text) {
             return Err(CmdError::Params("workspace root cannot be a network location".into()));
         }
-        let directory = std::fs::canonicalize(directory_path).map_err(|e| CmdError::Failed(format!("{}: {e}", Path::new(path).display())))?;
+        let directory = crate::io::resolve_readable(path).map_err(CmdError::Failed)?;
         if !directory.starts_with(&root) {
             return Err(CmdError::Params("directory is outside the configured workspace root".into()));
         }
 
         let (mut entries, truncated) = crate::io::list_dir(&directory, limit as usize).map_err(CmdError::Failed)?;
-        // A symlink inside the workspace can point elsewhere. Keep only entries whose
-        // resolved targets still lie below the configured root.
-        entries.retain(|entry| std::fs::canonicalize(&entry.path).is_ok_and(|resolved| resolved.starts_with(&root)));
+        // A link inside the workspace can lead elsewhere: keep only entries that still resolve
+        // inside the root *and* somewhere the gateway allows reading.
+        entries.retain(|entry| crate::io::entry_resolves_inside(&entry.path, &root));
         // Keep the familiar Explorer grouping: folders first, then files; within each
         // group sort case-insensitively with the original name as a stable tie-break.
         entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())).then_with(|| a.name.cmp(&b.name)));
@@ -208,5 +206,42 @@ mod tests {
             assert!(result.is_err(), "limit {limit} must be refused");
         }
         std::fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    /// A folder link at `link` that leads to `target`. Windows makes directory symlinks only for an
+    /// elevated process (or with Developer Mode on); a junction needs no privilege and resolves the
+    /// same way for this test's purpose. `false` when the filesystem offers neither.
+    #[cfg(windows)]
+    fn link_directory(link: &std::path::Path, target: &std::path::Path) -> bool {
+        if std::os::windows::fs::symlink_dir(target, link).is_ok() {
+            return true;
+        }
+        std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().is_ok_and(|out| out.status.success())
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn session_directory_listing_does_not_offer_a_link_that_leaves_the_workspace() {
+        let base = fixture("resolved-entry");
+        let workspace = base.join("workspace");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&workspace).expect("workspace folder");
+        std::fs::create_dir_all(&outside).expect("outside folder");
+        std::fs::write(workspace.join("visible.docx"), b"synthetic").expect("visible file");
+        std::fs::write(outside.join("secret.docx"), b"synthetic").expect("secret file");
+        let link = workspace.join("exit");
+        if !link_directory(&link, &outside) {
+            eprintln!("skipped: this filesystem makes neither a symlink nor a junction");
+            std::fs::remove_dir_all(&base).expect("cleanup");
+            return;
+        }
+
+        let mut session = Session::new(Document::new());
+        let result = session.run("file.listDirectory", &json!({ "root": workspace, "path": workspace })).expect("directory listing");
+        let names: Vec<&str> = result["entries"].as_array().expect("entries array").iter().filter_map(|entry| entry["name"].as_str()).collect();
+        assert_eq!(names, vec!["visible.docx"], "a link that leads out of the workspace is not offered: {names:?}");
+        std::fs::remove_dir(&link).expect("remove the link itself, not its target");
+        assert!(outside.join("secret.docx").exists(), "removing the link leaves its target alone");
+        std::fs::remove_dir_all(&base).expect("cleanup");
     }
 }

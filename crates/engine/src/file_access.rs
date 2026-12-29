@@ -798,12 +798,17 @@ mod tests {
             let text = std::fs::read_to_string(&path).unwrap();
             // Inline test modules (which build their own fixtures) come last in each file. A
             // `#[cfg(test)]` on a `use` line, a `mod tests;` declaration or another item doesn't end
-            // the code.
+            // the code. The crate writes those modules as `#[cfg(all(test, not(target_arch = "wasm32")))]`
+            // as often as `#[cfg(test)]`, so the condition is `test` inside the attribute, not the
+            // attribute's exact spelling — otherwise a test building its own fixtures counts as code.
             let end = text
-                .match_indices("#[cfg(test)]")
+                .match_indices("#[cfg(")
                 .find(|&(i, a)| {
-                    let first = text[i + a.len()..].trim_start().lines().next().unwrap_or("");
-                    first.starts_with("mod ") && first.trim_end().ends_with('{')
+                    let rest = &text[i + a.len()..];
+                    let attribute = rest.lines().next().unwrap_or("");
+                    let after = rest.split_once(")]").map_or("", |(_, after)| after);
+                    let first = after.trim_start().lines().next().unwrap_or("");
+                    attribute.contains("test") && first.starts_with("mod ") && first.trim_end().ends_with('{')
                 })
                 .map_or(text.len(), |(i, _)| i);
             let code = &text[..end];
