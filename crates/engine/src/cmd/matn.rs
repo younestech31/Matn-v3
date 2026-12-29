@@ -1313,6 +1313,7 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
             "DRAFTED",
             draft_exists,
             None,
+            true,
             Some(("new_revision", detail.as_str())),
             &now,
         );
@@ -1551,6 +1552,10 @@ fn contract_create(s: &mut Session, v: &Value) -> CmdResult {
 /// the params (type, value, parties, integration refs) and enforcing the
 /// reference gate of the target state. Pure with respect to the document: the
 /// export gate hashes the approved file; the draft gate reads the session body.
+/// It moves the register forward only (`DEPOSIT → DRAFTED` needs a saved draft):
+/// the hop back to `DRAFTED` from `APPROVED`/`INDEXED` is the new-revision step
+/// and belongs to `matn.newVersion`, which also clones the document and bumps
+/// its revision.
 fn transition(s: &mut Session, v: &Value) -> CmdResult {
     let key = match v.get("contractId") {
         Some(Value::String(x)) => x.clone(),
@@ -1594,6 +1599,7 @@ fn transition(s: &mut Session, v: &Value) -> CmdResult {
             to,
             draft_exists,
             hash_valid,
+            false,
             None,
             &super::now_iso(),
         )
@@ -2211,6 +2217,27 @@ mod tests {
         assert!(err.to_string().contains("cannot be read"), "err: {err}");
         assert!(!r2.exists(), "nothing is written when the base cannot be confirmed");
         assert_eq!(run(&mut s, "matn.status", json!({}))["state"], "approved");
+    }
+
+    /// The hop back to `DRAFTED` is the new-revision step, not an office edit:
+    /// letting `matn.transition` take it would rewind a register entry while the
+    /// approved bytes and their record stay frozen and valid — and the next
+    /// `to: "APPROVED"` would then be satisfied by the old revision's record.
+    #[test]
+    fn transition_cannot_rewind_an_approved_contract_to_drafted() {
+        let dir = tmp_dir("transition-drafted-hop");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        let ap = approve_form(&mut s, &dir);
+        let contract = ap["contractId"].as_str().unwrap().to_string();
+        let params = json!({"office": office, "contractId": contract, "to": "DRAFTED"});
+        let err = s.run("matn.transition", &params).unwrap_err();
+        assert!(err.to_string().contains("matn.newVersion"), "err: {err}");
+        let status = run(&mut s, "matn.officeStatus", json!({"office": office, "contractId": contract}));
+        assert_eq!(status["contract"]["state"], "APPROVED", "the row did not move");
+        let audit = status["audit"].as_array().unwrap();
+        let events: Vec<&str> = audit.iter().map(|a| a["event"].as_str().unwrap()).collect();
+        assert!(!events.contains(&"transition"), "no transition event was written: {events:?}");
     }
 
     /// A manifest for the three controls of [`filled_form`], mandatory.
