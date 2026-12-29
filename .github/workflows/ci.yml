@@ -94,9 +94,12 @@ jobs:
     # fixed by hiding it here. Each gets its own PR; when the suite is green,
     # delete this line to make the job a gate.
     continue-on-error: true
-    # The workspace is 16 crates plus the app and the CLI: a cold build of the
-    # test targets is the long pole, and the tests run on top of it.
-    timeout-minutes: 180
+    # Measured on run 52496683404 (main's cache not yet warm, so every target
+    # built from scratch): build 73 min, document crates 19, layout/render/PDF 7,
+    # engine 24, desktop shell + CLI + integrations 46, doctests 3. The first
+    # timeout of 180 cut the last step; 300 leaves room for a cold run, and a
+    # warm one (deps restored from main) lands well inside it.
+    timeout-minutes: 300
     env:
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: "0"

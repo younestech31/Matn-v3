@@ -216,8 +216,8 @@ engine tests it found are fixed, each in its own PR:
 
 - `file_access::tests::commands_do_not_touch_the_file_system_themselves` — a real
   leak the test exists to catch: `crates/engine/src/cmd/file/explorer.rs` calls
-  `std::fs::canonicalize` in one production lines (three sites), around
-  `crate::io`'s root checks.
+  `std::fs::canonicalize` in three production sites, around `crate::io`'s root
+  checks.
 - `tests::bidi::an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page`
   — the assertion is about which page a line lands on, and the page break follows
   the fonts the runner resolves; it has never run in CI either.
@@ -225,6 +225,14 @@ engine tests it found are fixed, each in its own PR:
 Both fail on `main` as it stands: this job is the first thing that runs them.
 Flipping the flag off (deleting the line) is the last step, once the suite is
 green; until then a red `suite` is visible on every run but gates nothing.
+
+Measured on run `52496683404` (no cache yet under the job's own key family, so a
+cold build): build the test targets 73 min, document crates 19, layout/render/PDF
+7, engine 24, desktop shell + CLI + integrations 46, doctests 3 — the first
+`timeout-minutes: 180` cut the final step, so it is 300 now. The desktop group
+failed too, and its failing names are read from the annotations of the first run
+that reaches the end: those are attached when a job finishes, and the cut one
+never did — which is itself why the timeout had to grow.
 
 The job also builds the suite **with** the Language data: craft-i18n is checked
 out at the commit in `craft-i18n.rev` (as AGENTS.md already promised CI does) and
