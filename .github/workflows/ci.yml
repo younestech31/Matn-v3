@@ -114,6 +114,28 @@ jobs:
           shared-key: suite
           save-if: ${{ github.ref == 'refs/heads/main' }}
           cache-on-failure: true
+      # The Language data (spelling word lists, hyphenation patterns, interface
+      # translations) is a build input from craft-i18n, pinned in craft-i18n.rev
+      # and optional for `cargo check` (AGENTS.md). The proofing and hyphenation
+      # tests assert what it carries — without it they fail, or skip themselves
+      # through `no_language_data` — so the suite is built with it, at the pinned
+      # commit, and `CRAFT_I18N_REQUIRED=1` makes a missing checkout a build error
+      # instead of a silently English-only build.
+      - name: Read the pinned Language-data commit
+        shell: bash
+        run: echo "CRAFT_I18N_SHA=$(tr -d '[:space:]' < craft-i18n.rev)" >> "$GITHUB_ENV"
+      - name: Check out the Language data (craft-i18n)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: storytold/craft-i18n
+          ref: ${{ env.CRAFT_I18N_SHA }}
+          path: craft-i18n
+          persist-credentials: false
+      - name: Use the Language data
+        shell: bash
+        run: |
+          echo "CRAFT_I18N_DIR=${GITHUB_WORKSPACE}/craft-i18n" >> "$GITHUB_ENV"
+          echo "CRAFT_I18N_REQUIRED=1" >> "$GITHUB_ENV"
       # `--lib --bins --tests` is the set `cargo xtask test` builds (examples are
       # not run: nothing links them). One build step, then a step per crate group:
       # the job's own step list says which group broke, and tools/ci/test-group.sh

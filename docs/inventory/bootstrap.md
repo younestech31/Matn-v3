@@ -211,6 +211,16 @@ automation token cannot fetch. Hence the group split (the job's step list names
 the group) and `tools/ci/test-group.sh` publishing the failing test names as
 `::error::` annotations, which the check-run API does return.
 
+The job also builds the suite **with** the Language data: craft-i18n is checked
+out at the commit in `craft-i18n.rev` (as AGENTS.md already promised CI does) and
+`CRAFT_I18N_DIR`/`CRAFT_I18N_REQUIRED=1` are set, because the proofing and
+hyphenation tests assert the spelling lists, hyphenation patterns and interface
+translations that data carries. A build without it — what `cargo check` here
+does, deliberately — turns pattern hyphenation off and leaves those tests either
+failing (they assert the data) or skipping themselves through
+`no_language_data`; the whole-suite run is not the place to hide that
+difference.
+
 Two consequences, recorded rather than implied:
 
 - `check` keeps its name (`Check (windows-latest)`) and its slice, so the
