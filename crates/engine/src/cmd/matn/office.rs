@@ -730,38 +730,6 @@ impl Office {
         }
     }
 
-    /// A lifecycle transition with the reference gate for the target state.
-    /// `draft_exists` says the session holds a draft document; `hash_valid` is
-    /// the caller's check that the approved file's bytes still match the stored
-    /// fingerprint (`Some(true)` only when a file was hashed and matched).
-    pub fn transition(&mut self, contract_id: i64, to: &str, draft_exists: bool, hash_valid: Option<bool>, now: &str) -> Result<Contract, String> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            let _ = (contract_id, to, draft_exists, hash_valid, now);
-            Err(UNAVAILABLE.into())
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            let to = to.trim().to_ascii_uppercase();
-            if !ORDER.contains(&to.as_str()) {
-                return Err(format!("unknown lifecycle state {to:?}: {}", ORDER.join(", ")));
-            }
-            let tx = self.conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate).map_err(err)?;
-            let contract = contract_by_id_conn(&tx, contract_id)?;
-            check_transition_gate(&tx, &contract, &to, draft_exists, hash_valid)?;
-            let from = contract.state.clone();
-            tx.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
-            tx.execute(
-                "INSERT INTO audit(contract_id, event, detail, at) VALUES (?1, 'transition', ?2, ?3)",
-                params![contract_id, format!("{from} → {to}"), now],
-            )
-            .map_err(err)?;
-            let updated = contract_by_id_conn(&tx, contract_id)?;
-            tx.commit().map_err(err)?;
-            Ok(updated)
-        }
-    }
-
     /// A lifecycle transition that also applies the command's params (type,
     /// authorized value, parties, integration refs) — atomically: the params,
     /// the gate check and the state move commit together, so a refused
@@ -783,6 +751,7 @@ impl Office {
         to: &str,
         draft_exists: bool,
         hash_valid: Option<bool>,
+        new_revision: bool,
         extra_audit: Option<(&str, &str)>,
         now: &str,
     ) -> Result<Contract, String> {
@@ -800,6 +769,7 @@ impl Office {
                 to,
                 draft_exists,
                 hash_valid,
+                new_revision,
                 extra_audit,
                 now,
             );
@@ -816,7 +786,7 @@ impl Office {
             ensure_parties_tx(&tx, contract_id, parties, now)?;
             update_refs_tx(&tx, contract_id, registration_ref, publication_ref, delivery_ref, archive_ref, now)?;
             let contract = contract_by_id_conn(&tx, contract_id)?;
-            check_transition_gate(&tx, &contract, &to, draft_exists, hash_valid)?;
+            check_transition_gate(&tx, &contract, &to, draft_exists, hash_valid, new_revision)?;
             let from = contract.state.clone();
             tx.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
             tx.execute(
@@ -1068,19 +1038,36 @@ fn latest_approval_conn(conn: &Connection, contract_id: i64) -> Result<Option<Ap
 /// connection or the caller's transaction, so uncommitted params are visible).
 /// `draft_exists` says the session holds a draft document; `hash_valid` is the
 /// caller's check that the approved file's bytes still match the stored
-/// fingerprint (`Some(true)` only when a file was hashed and matched).
+/// fingerprint (`Some(true)` only when a file was hashed and matched);
+/// `new_revision` says the caller is `matn.newVersion`, the one command allowed
+/// to take the `APPROVED`/`INDEXED → DRAFTED` hop.
 #[cfg(not(target_arch = "wasm32"))]
-fn check_transition_gate(conn: &Connection, contract: &Contract, to: &str, draft_exists: bool, hash_valid: Option<bool>) -> Result<(), String> {
+fn check_transition_gate(
+    conn: &Connection,
+    contract: &Contract,
+    to: &str,
+    draft_exists: bool,
+    hash_valid: Option<bool>,
+    new_revision: bool,
+) -> Result<(), String> {
     if !transition_allowed(&contract.state, to) {
         return Err(format!("invalid transition {} → {to}", contract.state));
     }
     let latest = latest_approval_conn(conn, contract.id)?;
     let refuse = |reason: String| -> Result<(), String> { Err(format!("transition {} → {to} refused: {reason}", contract.state)) };
     match to {
-        // DEPOSIT → DRAFTED needs a draft; APPROVED/INDEXED → DRAFTED is
-        // the new-revision side hop and needs none.
+        // DEPOSIT → DRAFTED needs a draft. Every other → DRAFTED is the
+        // new-revision hop, and only `matn.newVersion` may take it: that command
+        // also clones the document, bumps the revision and records the event, so
+        // a bare office command cannot rewind a register entry whose approved
+        // bytes and record stay frozen and valid.
         "DRAFTED" if contract.state == "DEPOSIT" && !draft_exists => {
             return refuse("لا توجد مسوّدة محفوظة".into());
+        }
+        "DRAFTED" if !new_revision => {
+            return refuse(
+                "العودة إلى مسوّدة إصدار جديد لا تعديل مكتبي: الوثيقة المعتمدة تبقى مجمّدة وسجل الاعتماد لا يُلغى — استعمل matn.newVersion".into(),
+            );
         }
         // Only matn.approve (the document gate + freeze) may approve:
         // the office row follows an existing approval record.
@@ -1236,7 +1223,7 @@ mod tests {
         // DEPOSIT → DRAFTED without a saved draft is refused at the gate, after
         // the params were applied inside the transaction — so this asserts the
         // rollback below actually has something to roll back.
-        let refused = db.transition_tx(contract.id, "acte", Some(500), &parties, "", "", "", "", "DRAFTED", false, None, None, NOW);
+        let refused = db.transition_tx(contract.id, "acte", Some(500), &parties, "", "", "", "", "DRAFTED", false, None, false, None, NOW);
         assert!(refused.unwrap_err().contains("refused"), "DRAFTED without a draft must be refused");
         let after = db.find_contract("C-T").unwrap().unwrap();
         assert_eq!(after.state, "DEPOSIT");
