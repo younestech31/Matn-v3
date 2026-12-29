@@ -9327,7 +9327,7 @@ dependencies = [
 name = "wordcraft-fonts"
 version = "0.22.0"
 dependencies = [
- "brotli-decompressor 5.0.3",
+ "brotli-decompressor 6.4.2",
  "harfrust 0.16.2",
  "kurbo",
  "log",
