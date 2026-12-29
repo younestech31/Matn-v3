@@ -612,7 +612,7 @@ pub(crate) fn load(bytes: &[u8], acc: &mut Acc) -> Option<Package> {
         // The identity is read before opening: `by_index` holds a mutable borrow of the archive for
         // the whole match, so the name must be cloned first. Both come from the same table, keyed by
         // the same index, so the recovered name can never disagree with the entry that failed.
-        let name = zip.name_for_index(i).map(|n| n.trim_start_matches('/').to_string());
+        let name = zip.name_for_index(i).and_then(|n| n.ok()).map(|n| n.trim_start_matches('/').to_string());
         let mut f = match zip.by_index(i) {
             Ok(f) => f,
             Err(_) => {
@@ -639,7 +639,18 @@ pub(crate) fn load(bytes: &[u8], acc: &mut Acc) -> Option<Package> {
                 continue;
             }
         };
-        let name = f.name().trim_start_matches('/').to_string();
+        let name = match f.name() {
+            Ok(decoded) => decoded.trim_start_matches('/').to_string(),
+            // The reader decodes the name from the entry's bytes and can refuse: the entry is
+            // there, its identity is not, and no absence can be concluded while such an entry
+            // sits in the package. Same treatment as an entry that cannot be opened at all.
+            Err(_) => {
+                acc.note(format!("entry {i} carries a name that could not be decoded and was not checked"));
+                acc.set_incomplete();
+                unknown_unreadable = true;
+                continue;
+            }
+        };
         if f.is_dir() {
             entries.push(blank_entry(name, true));
             continue;
@@ -1306,7 +1317,7 @@ fn reader_accepts_central_record(header: &[u8], extra: &[u8], comment: &[u8], di
                 aes = true;
                 method = u16_at(field, 5)?;
             }
-            0x5455 => match zip::extra_fields::ExtendedTimestamp::try_from_reader(&mut Cursor::new(extra.get(offset..)?), len) {
+            0x5455 => match zip::extra_fields::ExtendedTimestamp::try_from_reader(&mut Cursor::new(extra.get(offset..)?), len, false) {
                 Ok(_) => {}
                 Err(zip::result::ZipError::Io(_)) => break,
                 Err(_) => return None,
@@ -1446,7 +1457,8 @@ fn directory_matches_reader(dir: &CentralDirectory, zip: &zip::ZipArchive<Cursor
     if names.len() != zip.len() {
         return false;
     }
-    (0..zip.len()).all(|i| zip.name_for_index(i).is_some_and(|name| names.remove(name))) && names.is_empty()
+    let every_name_matched = (0..zip.len()).all(|i| zip.name_for_index(i).and_then(|n| n.ok()).is_some_and(|name| names.remove(&*name)));
+    every_name_matched && names.is_empty()
 }
 
 /// The raw entry name bytes in the zip central directory, in stored order, including duplicates,
@@ -2438,8 +2450,9 @@ fn parse_content_types(text: &str, ct: &mut ContentTypes, cap: usize, guard: &mu
             }
             Event::GeneralRef(e) => {
                 walk.pending = None;
-                let defined = matches!(e.as_ref(), b"lt" | b"gt" | b"amp" | b"apos" | b"quot");
-                walk.unknown_namespace |= !defined && !e.as_ref().starts_with(b"#");
+                let bytes: &[u8] = e.as_ref();
+                let defined = matches!(bytes, b"lt" | b"gt" | b"amp" | b"apos" | b"quot");
+                walk.unknown_namespace |= !defined && !bytes.starts_with(b"#");
             }
             // Any CDATA section (including whitespace-only) is explicit character data and disqualifies.
             Event::CData(_) | Event::Decl(_) => walk.pending = None,
@@ -2616,8 +2629,9 @@ fn parse_opc_children(
                 inventory_complete &= if depth == 0 { crate::scan::is_whitespace(&e) } else { !e.windows(3).any(|bytes| bytes == b"]]>") };
             }
             Event::GeneralRef(e) => {
-                let defined = matches!(e.as_ref(), b"lt" | b"gt" | b"amp" | b"apos" | b"quot");
-                unknown_namespace |= !defined && !e.as_ref().starts_with(b"#");
+                let bytes: &[u8] = e.as_ref();
+                let defined = matches!(bytes, b"lt" | b"gt" | b"amp" | b"apos" | b"quot");
+                unknown_namespace |= !defined && !bytes.starts_with(b"#");
                 inventory_complete &= depth > 0 && (defined || e.resolve_char_ref().is_ok_and(|c| c.is_some_and(craft_xml::is_xml_char)));
             }
             Event::CData(_) => inventory_complete &= depth > 0,
