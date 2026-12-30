@@ -7,12 +7,16 @@ the check-run API. Same reason as tools/ci/test-group.sh, and the same limit:
 annotations are capped, so this stops well short of it.
 
 A finding is a block of lines, not a line — the error line names a rule, and the
-next few lines name the crate and the lock file position it is about. Publishing
-the error line alone says "failed to satisfy license requirements" without
-saying whose, which is exactly as unreadable as the log it replaced. So each
-finding goes out as one annotation with its following lines attached; `%0A` is a
-line break inside a workflow command, and a literal `%` has to be escaped first
-or it reads as the start of another escape.
+next few lines name the crate and the position it is about. Publishing the error
+line alone says "failed to satisfy license requirements" without saying whose,
+which is exactly as unreadable as the log it replaced. So each finding goes out
+as one annotation with its following lines attached; `%0A` is a line break
+inside a workflow command, and a literal `%` has to be escaped first or it reads
+as the start of another escape.
+
+cargo-deny colours its report even with NO_COLOR set, and a workflow command is
+only honoured at the start of a clean line, so the escape sequences are stripped
+before anything is matched.
 
 Usage: tools/ci/deny-annotations.py <log path>
 """
@@ -23,6 +27,8 @@ import pathlib
 import re
 import sys
 
+# `ESC [ … m`, the sequences cargo-deny wraps its report in.
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # How many lines after an `error[...]`/`warning[...]` line belong to its block.
 CONTEXT_LINES = 6
 # GitHub caps a job's annotations; the first findings are the ones worth reading.
@@ -31,27 +37,37 @@ MAX_FINDINGS = 40
 MAX_TEXT = 60_000
 
 
-def findings(lines: list[str]) -> list[str]:
-    out = []
-    for index, line in enumerate(lines):
-        if re.match(r"^(error|warning)\[", line):
-            block = [line]
-            block.extend(x for x in lines[index + 1 : index + 1 + CONTEXT_LINES] if x.strip())
-            out.append("%0A".join(x.replace("%", "%25") for x in block))
-    return out
+def publish(lines: list[str]) -> None:
+    text = "%0A".join(line.replace("%", "%25") for line in lines if line.strip())
+    print("::error::" + text[:MAX_TEXT])
 
 
 def main(argv: list[str]) -> int:
     path = pathlib.Path(argv[1] if len(argv) > 1 else "deny.log")
-    lines = [line.rstrip("\n") for line in path.read_text(encoding="utf-8", errors="replace").splitlines()]
-    blocks = findings(lines)
+    raw = path.read_text(encoding="utf-8", errors="replace")
+    lines = [ANSI.sub("", line).rstrip() for line in raw.splitlines()]
+
+    blocks: list[list[str]] = []
+    for index, line in enumerate(lines):
+        if re.match(r"^(error|warning)\[", line):
+            block = [line]
+            block.extend(x for x in lines[index + 1 : index + 1 + CONTEXT_LINES] if x.strip())
+            blocks.append(block)
+
     if not blocks:
         # No `error[code]` at all means the tool died before reporting: a missing
-        # advisory database, a network failure. Say what it printed.
-        print("::error::cargo deny produced no error[code] line: " + " / ".join(l for l in lines[:6] if l.strip()))
+        # advisory database, a network failure, a config error. Say what it said,
+        # a few lines per annotation so the message is readable.
+        body = [line for line in lines if line.strip()]
+        if not body:
+            print("::error::cargo deny failed and printed nothing")
+            return 0
+        for start in range(0, min(len(body), 40), 5):
+            publish(body[start : start + 5])
         return 0
+
     for block in blocks[:MAX_FINDINGS]:
-        print("::error::" + block[:MAX_TEXT])
+        publish(block)
     return 0
 
 
