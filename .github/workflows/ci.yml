@@ -213,10 +213,41 @@ jobs:
           toolchain: 1.95.0
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
+      # Both tools exit non-zero with their findings on stdout, and the step's raw log
+      # sits behind blob storage — unreadable to an API client, an agent, or a reviewer
+      # holding the wrong link. On failure each step republishes the lines that name the
+      # finding as annotations (the one channel the check-run API returns), and still
+      # fails. Same treatment as `tools/ci/test-group.sh` and the fmt step.
       - name: Audit the locked tree
-        run: cargo audit
+        shell: bash
+        run: |
+          # GitHub runs bash with `-e`, so a failing tool would end the step before it
+          # could say why. Both steps turn it off and decide their own exit status.
+          set +e
+          set -o pipefail
+          export NO_COLOR=1
+          cargo audit 2>&1 | tee audit.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # The tool colours its report, and a workflow command only counts at the start
+            # of a line — so the escapes go before the grep, or nothing is published.
+            sed -e 's/\x1b\[[0-9;]*m//g' audit.log | grep -E '^(error|warning|ID|Crate|Version|Title|URL)' | head -40 |
+              while IFS= read -r line; do printf '::error::%s\n' "$line"; done
+          fi
+          exit "$status"
       - name: Install cargo-deny
         run: cargo install cargo-deny --locked
       - name: Check licenses, bans and sources (cargo-deny)
-        run: cargo deny check
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          export NO_COLOR=1
+          cargo deny check 2>&1 | tee deny.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            sed -e 's/\x1b\[[0-9;]*m//g' deny.log | grep -E '(^error|error\[[a-z]+\]|crate:|license:|unmaintained|yanked)' | head -40 |
+              while IFS= read -r line; do printf '::error::%s\n' "$line"; done
+          fi
+          exit "$status"
 
