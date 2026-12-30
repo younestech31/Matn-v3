@@ -246,8 +246,12 @@ jobs:
           cargo deny check 2>&1 | tee deny.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            sed -e 's/\x1b\[[0-9;]*m//g' deny.log | grep -E '(^error|error\[[a-z]+\]|crate:|license:|unmaintained|yanked)' | head -40 |
-              while IFS= read -r line; do printf '::error::%s\n' "$line"; done
+            # A finding is a block of lines: the error line, then the lock file
+            # position and the crate it is about. Publishing the error line alone
+            # names a rule without naming the crate, so each finding goes out as
+            # one annotation with its following lines attached (`%0A` is a line
+            # break in a workflow command).
+            python3 tools/ci/deny-annotations.py deny.log || true
           fi
           exit "$status"
 

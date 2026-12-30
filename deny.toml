@@ -18,15 +18,28 @@ yanked = "warn"
 # An advisory that a newer version already fixes, while the lock still holds
 # the old one, is a warning for the same reason.
 patched = "warn"
-# Unmaintained and unsound advisories cover the whole tree, not just our own
-# dependencies, so they are visible in the job without failing it: the tree is
-# a desktop application with an egui front end, and some of those crates have
-# no maintained successor within reach yet (chrono, for instance). A
-# vulnerability is not in this list on purpose — `cargo deny check` treats one
-# as an error with no key to soften it.
+# Unmaintained and unsound advisories are checked across the whole tree, not
+# just our own dependencies, and are fatal — `ignore` below is the list of the
+# ones this tree already has and cannot move, so anything new fails the job. A
+# vulnerability is not in this list on purpose: `cargo deny check` has no key to
+# soften one.
 unmaintained = "all"
 unsound = "all"
-ignore = []
+# The unmaintained advisories this tree already has, kept visible as notes in
+# the report but not fatal, so that a *new* one is what fails the job. Each is a
+# crate we do not pick freely: chrono is a workspace dependency (and its
+# replacement in egui-land, jiff, is not a drop-in for the date handling the
+# document model uses), proc-macro-error comes in through an older proc-macro
+# helper, and zvariant, zvariant_derive and zbus_names arrive as one family
+# through the zbus 5 that egui's accessibility bridge uses — moving that one is
+# the accessibility bridge's call, not ours.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is a workspace dependency; no drop-in replacement for the document model's date handling yet" },
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error arrives transitively; no maintained successor in the tree" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 5 arrives through the zbus 5 that egui's accessibility bridge uses" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names 4 arrives through the zbus 5 that egui's accessibility bridge uses" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5 arrives through the zbus 5 that egui's accessibility bridge uses" },
+]
 
 [licenses]
 allow = [
