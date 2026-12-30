@@ -188,15 +188,20 @@ jobs:
         run: cargo test --locked -p wordcraft-ui-egui --lib -- --exact i18n::audit::untranslated_interface_text --nocapture
 
   # Supply-chain audit: advisories in the locked dependency tree (the workspace
-   # carries git-fork patches, so this is not theoretical). This job is a
-   # non-Windows *tooling* leg only — it builds and ships nothing. It is
-   # non-blocking until the current advisory backlog is triaged; its findings
-   # stay visible on every run. Flip `continue-on-error` off to make it a gate.
+  # carries git-fork patches, so this is not theoretical). This job is a
+  # non-Windows *tooling* leg only — it builds and ships nothing.
+  #
+  # It is a gate: a vulnerability, a new unmaintained advisory, a licence outside
+  # deny.toml's policy or an unknown registry fails it. The tree's own
+  # unmaintained advisories are listed in deny.toml with the reason each is still
+  # here, so what fails the job is a *new* one. Its findings are published as
+  # annotations (tools/ci/deny-annotations.py) because the raw log sits behind
+  # blob storage, which an API client, an agent or a reviewer holding the wrong
+  # link may not be able to read.
   audit:
     name: Audit (advisories)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    continue-on-error: true
     permissions:
       contents: read
     steps:
