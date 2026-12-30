@@ -68,6 +68,9 @@ allow = [
     # MIT AND MIT-Modern-Variant, which is the Expat licence with the variant's
     # wording.
     "MIT-Modern-Variant",
+    # CDLA-Permissive-2.0: the Community Data Licence Agreement, permissive,
+    # which webpki-roots and webpki-root-certs use for Mozilla's root bundle.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
 # A license the tree uses that is not listed here is an error. A license listed
@@ -83,4 +86,15 @@ highlight = "all"
 [sources]
 unknown-registry = "deny"
 unknown-git = "warn"
-allow-git = []
+# The workspace depends on six forks under one organisation — the craft-libs
+# workspace, its AI integrations, and the egui, winit, harfbuzz and winprint
+# forks that carry patches this tree needs. Naming them keeps `unknown-git`
+# meaningful: a seventh source, wherever it comes from, is still reported.
+allow-git = [
+    "https://github.com/storytold/craft-libs",
+    "https://github.com/storytold/craft-ai-integrations",
+    "https://github.com/storytold/egui",
+    "https://github.com/storytold/winit",
+    "https://github.com/storytold/harfbuzz",
+    "https://github.com/storytold/winprint.rs",
+]
