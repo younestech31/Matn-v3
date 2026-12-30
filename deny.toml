@@ -2,17 +2,33 @@
 #
 # The tree intentionally carries git-fork patches via the workspace
 # [patch.crates-io] table, so unknown git sources are only warned on.
-# Everything else unknown is denied. Non-blocking in CI until the first
-# findings triage (see the audit job in .github/workflows/ci.yml).
+# Everything else unknown is denied.
+#
+# Written against cargo-deny 0.22, which CI installs. Its schema differs from
+# older releases this file was first written for: a vulnerability is always an
+# error, while `unmaintained` and `unsound` take a *scope* ("all", "workspace",
+# "transitive", "none") rather than a severity, and the licenses section no
+# longer has `default`, `copyleft` or `unlicensed` — anything not in `allow` is
+# denied (which is what those three said before).
 
 [advisories]
-vulnerability = "deny"
-unmaintained = "warn"
+# A yanked release in the lock is a warning: it still resolves, but nothing
+# should move to it.
 yanked = "warn"
-notice = "warn"
+# An advisory that a newer version already fixes, while the lock still holds
+# the old one, is a warning for the same reason.
+patched = "warn"
+# Unmaintained and unsound advisories cover the whole tree, not just our own
+# dependencies, so they are visible in the job without failing it: the tree is
+# a desktop application with an egui front end, and some of those crates have
+# no maintained successor within reach yet (chrono, for instance). A
+# vulnerability is not in this list on purpose — `cargo deny check` treats one
+# as an error with no key to soften it.
+unmaintained = "all"
+unsound = "all"
+ignore = []
 
 [licenses]
-default = "deny"
 allow = [
     "MIT",
     "Apache-2.0",
@@ -29,9 +45,11 @@ allow = [
     "BSL-1.0",
     "OFL-1.1",
 ]
-copyleft = "deny"
-unlicensed = "deny"
 confidence-threshold = 0.8
+# The allow list is the policy, so a license listed here that the tree does not
+# use is a warning (it means the list has gone stale), and one it uses that is
+# not listed is an error.
+unused-allowed-license = "warn"
 
 [bans]
 multiple-versions = "warn"
