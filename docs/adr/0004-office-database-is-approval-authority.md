@@ -139,6 +139,24 @@ never let a second approval or edit through against the recorded one:
 mutations on an `Approved` verdict are refused, and the approval path
 re-consults (explicit `office` param) or hits the database constraint.
 
+### 6. A transition follows the document's own revision
+
+`matn.transition` moves the register forward, and the targets that need an
+approval — `APPROVED`, `INDEXED`, `EXPORTED` — lean on the record for the
+revision of the document the caller holds, not on "some record exists at
+all". `matn.newVersion` hops the row back to DRAFTED while revision N's
+record stays frozen and valid, so a session holding revision N+1 has no
+approval in the office; leaning on the older record would mark the new
+revision approved over bytes nobody signed, and the row's state would claim
+a freeze it does not have. The refusal names both revisions. A caller with
+no document — the office driven as a register — can only be held to the
+record the office has, so the rule for it is unchanged. `EXPORTED` still
+hashes the file against the *latest* recorded approval, because the release
+exported may belong to a session reopened for an older revision; what
+keeps it honest is the same gate: the caller's own revision has to be
+approved. Tested
+(`transition_needs_the_record_for_the_documents_own_revision`).
+
 ## Consequences
 
 - `protect::is_approved` (property read) is gone; `matn.state` joins

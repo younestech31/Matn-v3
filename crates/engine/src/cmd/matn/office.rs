@@ -735,8 +735,11 @@ impl Office {
     /// the gate check and the state move commit together, so a refused
     /// transition leaves the contract row exactly as it was (previously the
     /// terms were written first and a refusal still mutated the record).
-    /// `extra_audit` optionally writes one more audit row in the same
-    /// transaction (the new-revision event of `matn.newVersion`).
+    /// `current_revision` is the revision of the document the caller holds,
+    /// when it names *this* contract: `APPROVED` then has to be backed by the
+    /// record for that revision, not by an older one. `extra_audit` optionally
+    /// writes one more audit row in the same transaction (the new-revision event
+    /// of `matn.newVersion`).
     #[allow(clippy::too_many_arguments)]
     pub fn transition_tx(
         &mut self,
@@ -752,6 +755,7 @@ impl Office {
         draft_exists: bool,
         hash_valid: Option<bool>,
         new_revision: bool,
+        current_revision: Option<i64>,
         extra_audit: Option<(&str, &str)>,
         now: &str,
     ) -> Result<Contract, String> {
@@ -770,6 +774,7 @@ impl Office {
                 draft_exists,
                 hash_valid,
                 new_revision,
+                current_revision,
                 extra_audit,
                 now,
             );
@@ -786,7 +791,7 @@ impl Office {
             ensure_parties_tx(&tx, contract_id, parties, now)?;
             update_refs_tx(&tx, contract_id, registration_ref, publication_ref, delivery_ref, archive_ref, now)?;
             let contract = contract_by_id_conn(&tx, contract_id)?;
-            check_transition_gate(&tx, &contract, &to, draft_exists, hash_valid, new_revision)?;
+            check_transition_gate(&tx, &contract, &to, draft_exists, hash_valid, new_revision, current_revision)?;
             let from = contract.state.clone();
             tx.execute("UPDATE contracts SET state = ?2, updated_at = ?3 WHERE id = ?1", params![contract_id, to, now]).map_err(err)?;
             tx.execute(
@@ -1022,6 +1027,23 @@ fn attestation_number_tx(tx: &rusqlite::Transaction<'_>, year: &str, revision: i
     Ok(format!("ATT-{year}-{n:04}{rev}"))
 }
 
+/// The approval row for one `(contract, revision)`, read through `conn` (the
+/// connection or the caller's transaction). Unlike [`latest_approval_conn`] it
+/// answers for the revision asked about, which is what a caller holding the
+/// document needs: a later revision's record must not stand in for an older
+/// one's.
+#[cfg(not(target_arch = "wasm32"))]
+fn approval_for_conn(conn: &Connection, contract_id: i64, revision: i64) -> Result<Option<Approval>, String> {
+    conn.query_row(
+        "SELECT id, contract_id, revision, number, sha256, manifest_sha256, file_path, signer, approved_at
+         FROM approvals WHERE contract_id = ?1 AND revision = ?2",
+        params![contract_id, revision],
+        row_approval,
+    )
+    .optional()
+    .map_err(err)
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn latest_approval_conn(conn: &Connection, contract_id: i64) -> Result<Option<Approval>, String> {
     conn.query_row(
@@ -1040,7 +1062,9 @@ fn latest_approval_conn(conn: &Connection, contract_id: i64) -> Result<Option<Ap
 /// caller's check that the approved file's bytes still match the stored
 /// fingerprint (`Some(true)` only when a file was hashed and matched);
 /// `new_revision` says the caller is `matn.newVersion`, the one command allowed
-/// to take the `APPROVED`/`INDEXED → DRAFTED` hop.
+/// to take the `APPROVED`/`INDEXED → DRAFTED` hop; `current_revision` is the
+/// revision of the caller's document when it names this contract (see the
+/// `APPROVED` arm — an older revision's record must not approve a newer one).
 #[cfg(not(target_arch = "wasm32"))]
 fn check_transition_gate(
     conn: &Connection,
@@ -1049,11 +1073,23 @@ fn check_transition_gate(
     draft_exists: bool,
     hash_valid: Option<bool>,
     new_revision: bool,
+    current_revision: Option<i64>,
 ) -> Result<(), String> {
     if !transition_allowed(&contract.state, to) {
         return Err(format!("invalid transition {} → {to}", contract.state));
     }
     let latest = latest_approval_conn(conn, contract.id)?;
+    // The record the approval-dependent targets may lean on. A caller that holds
+    // the document names one revision, and only that revision's record counts:
+    // `matn.newVersion` hops the row back to DRAFTED while revision N's record
+    // stays frozen and valid, so leaning on "some record exists" would let
+    // revision N+1 be approved, indexed or exported by N's approval. A caller
+    // with no document (the office as a register) can only be held to the record
+    // the office has.
+    let approved_for_caller = match current_revision {
+        Some(revision) => approval_for_conn(conn, contract.id, revision)?.is_some(),
+        None => latest.is_some(),
+    };
     let refuse = |reason: String| -> Result<(), String> { Err(format!("transition {} → {to} refused: {reason}", contract.state)) };
     match to {
         // DEPOSIT → DRAFTED needs a draft. Every other → DRAFTED is the
@@ -1071,12 +1107,20 @@ fn check_transition_gate(
         }
         // Only matn.approve (the document gate + freeze) may approve:
         // the office row follows an existing approval record.
-        "APPROVED" if latest.is_none() => {
-            return refuse("العقد غير معتمد بعد — اعتمد الوثيقة أولًا (matn.approve)".into());
+        "APPROVED" if !approved_for_caller => {
+            let revision = match current_revision {
+                Some(revision) => format!("المراجعة {revision} غير معتمدة — اعتمد هذه المراجعة أولًا (matn.approve)"),
+                None => "العقد غير معتمد بعد — اعتمد الوثيقة أولًا (matn.approve)".to_string(),
+            };
+            let last = match (&latest, current_revision) {
+                (Some(a), Some(revision)) if a.revision != revision => format!("؛ آخر اعتماد مسجّل للمراجعة {}", a.revision),
+                _ => String::new(),
+            };
+            return refuse(format!("{revision}{last}"));
         }
         "INDEXED" => {
             let mut reasons: Vec<String> = Vec::new();
-            if latest.is_none() {
+            if !approved_for_caller {
                 reasons.push("يجب اعتماد المسوّدة وتوقيعها قبل الفهرسة".into());
             }
             if contract.ctype.trim().is_empty() {
@@ -1095,7 +1139,7 @@ fn check_transition_gate(
             }
         }
         "EXPORTED" => {
-            if latest.is_none() {
+            if !approved_for_caller {
                 return refuse("الإصدار غير معتمد — لا يمكن التصدير الرسمي قبل اعتماد الإصدار الحالي".into());
             }
             if hash_valid != Some(true) {
@@ -1223,7 +1267,7 @@ mod tests {
         // DEPOSIT → DRAFTED without a saved draft is refused at the gate, after
         // the params were applied inside the transaction — so this asserts the
         // rollback below actually has something to roll back.
-        let refused = db.transition_tx(contract.id, "acte", Some(500), &parties, "", "", "", "", "DRAFTED", false, None, false, None, NOW);
+        let refused = db.transition_tx(contract.id, "acte", Some(500), &parties, "", "", "", "", "DRAFTED", false, None, false, None, None, NOW);
         assert!(refused.unwrap_err().contains("refused"), "DRAFTED without a draft must be refused");
         let after = db.find_contract("C-T").unwrap().unwrap();
         assert_eq!(after.state, "DEPOSIT");

@@ -1314,6 +1314,7 @@ fn new_version(s: &mut Session, v: &Value) -> CmdResult {
             draft_exists,
             None,
             true,
+            None,
             Some(("new_revision", detail.as_str())),
             &now,
         );
@@ -1568,8 +1569,18 @@ fn transition(s: &mut Session, v: &Value) -> CmdResult {
     let mut db = office::Office::open(&office_required(s, v, "matn.transition", true)?).map_err(CmdError::Failed)?;
     let contract =
         db.find_contract(&key).map_err(CmdError::Failed)?.ok_or_else(|| CmdError::Failed(format!("matn.transition: unknown contract {key:?}")))?;
+    // The revision of the document this session holds, when it names *this*
+    // contract: the record a target state may follow is the one for that
+    // revision, not an older one a `matn.newVersion` left behind (ADR-0004). A
+    // session with no document, or one linked to another contract, passes
+    // `None` and the office is held to the record it has.
+    let current_revision = matn_locator(s).filter(|l| l.contract == contract.reference).map(|l| l.revision);
     // The export gate hashes the approved file (read-only checks, before the
     // transaction); the draft gate reads the session body. Both are pure reads.
+    // The file may be any approved revision's — an older session driving the
+    // register exports the release it was reopened for — so the fingerprint
+    // comes from the latest record, while the gate still requires the caller's
+    // own revision to be approved.
     let hash_valid = if to.eq_ignore_ascii_case("EXPORTED") {
         match db.latest_approval(contract.id).map_err(CmdError::Failed)? {
             Some(approval) => {
@@ -1600,6 +1611,7 @@ fn transition(s: &mut Session, v: &Value) -> CmdResult {
             draft_exists,
             hash_valid,
             false,
+            current_revision,
             None,
             &super::now_iso(),
         )
@@ -2238,6 +2250,56 @@ mod tests {
         let audit = status["audit"].as_array().unwrap();
         let events: Vec<&str> = audit.iter().map(|a| a["event"].as_str().unwrap()).collect();
         assert!(!events.contains(&"transition"), "no transition event was written: {events:?}");
+    }
+
+    /// Revision 2 is not approved by revision 1's record (ADR-0004): after
+    /// `matn.newVersion` the row is DRAFTED while revision 1's approval stays
+    /// frozen and valid, so a bare `matn.transition` to `APPROVED` would mark the
+    /// new revision approved with nothing approved at it — the row would claim a
+    /// freeze over bytes nobody signed, and everything downstream of APPROVED
+    /// would follow it.
+    #[test]
+    fn transition_needs_the_record_for_the_documents_own_revision() {
+        let dir = tmp_dir("transition-stale-record");
+        let office = dir.join("office.sqlite3");
+        let mut s = filled_form();
+        let ap = approve_form(&mut s, &dir);
+        let contract = ap["contractId"].as_str().unwrap().to_string();
+        // Revision 2: the row hops back to DRAFTED, revision 1's record stays.
+        let r2 = dir.join("contract-R2.docx");
+        let nv = run(&mut s, "matn.newVersion", json!({"office": office, "path": r2}));
+        assert_eq!(nv["revision"], 2);
+
+        let params = json!({"office": office, "contractId": contract, "to": "APPROVED"});
+        let err = s.run("matn.transition", &params).unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains("المراجعة 2 غير معتمدة"), "err: {text}");
+        assert!(text.contains("آخر اعتماد مسجّل للمراجعة 1"), "the refusal names the record it will not lean on: {text}");
+        let st = run(&mut s, "matn.officeStatus", json!({"office": office, "contractId": contract}));
+        assert_eq!(st["contract"]["state"], "DRAFTED", "the row did not move");
+
+        // And the state machine does not let the caller walk around it: from
+        // DRAFTED the only legal next state is APPROVED.
+        let params = json!({"office": office, "contractId": contract, "to": "INDEXED"});
+        let err = s.run("matn.transition", &params).unwrap_err();
+        assert!(err.to_string().contains("invalid transition DRAFTED → INDEXED"), "err: {err}");
+
+        // With revision 2 approved, the row may follow — and only then.
+        let ap2 = run(
+            &mut s,
+            "matn.approve",
+            json!({
+                "signer": TEST_SIGNER,
+                "office": office,
+                "path": r2,
+                "type": "acte",
+                "value": "5888.64",
+                "parties": [{"name": TEST_NAME, "role": "طرف أول"}],
+            }),
+        );
+        assert_eq!(ap2["revision"], 2);
+        let st = run(&mut s, "matn.officeStatus", json!({"office": office, "contractId": contract}));
+        assert_eq!(st["contract"]["state"], "APPROVED", "approving revision 2 moves the row");
     }
 
     /// A manifest for the three controls of [`filled_form`], mandatory.
