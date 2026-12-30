@@ -2,17 +2,46 @@
 #
 # The tree intentionally carries git-fork patches via the workspace
 # [patch.crates-io] table, so unknown git sources are only warned on.
-# Everything else unknown is denied. Non-blocking in CI until the first
-# findings triage (see the audit job in .github/workflows/ci.yml).
+# Everything else unknown is denied.
+#
+# Written against cargo-deny 0.22, which CI installs. Its schema differs from
+# older releases this file was first written for: a vulnerability is always an
+# error, while `unmaintained` and `unsound` take a *scope* ("all", "workspace",
+# "transitive", "none") rather than a severity, and the licenses section no
+# longer has `default`, `copyleft` or `unlicensed` — anything not in `allow` is
+# denied (which is what those three said before).
 
 [advisories]
-vulnerability = "deny"
-unmaintained = "warn"
+# A yanked release in the lock is a warning: it still resolves, but nothing
+# should move to it.
 yanked = "warn"
-notice = "warn"
+# An advisory that a newer version already fixes, while the lock still holds
+# the old one, is a warning for the same reason.
+patched = "warn"
+# Unmaintained and unsound advisories are checked across the whole tree, not
+# just our own dependencies, and are fatal — `ignore` below is the list of the
+# ones this tree already has and cannot move, so anything new fails the job. A
+# vulnerability is not in this list on purpose: `cargo deny check` has no key to
+# soften one.
+unmaintained = "all"
+unsound = "all"
+# The unmaintained advisories this tree already has, kept visible as notes in
+# the report but not fatal, so that a *new* one is what fails the job. Each is a
+# crate we do not pick freely: chrono is a workspace dependency (and its
+# replacement in egui-land, jiff, is not a drop-in for the date handling the
+# document model uses), proc-macro-error comes in through an older proc-macro
+# helper, and zvariant, zvariant_derive and zbus_names arrive as one family
+# through the zbus 5 that egui's accessibility bridge uses — moving that one is
+# the accessibility bridge's call, not ours.
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is a workspace dependency; no drop-in replacement for the document model's date handling yet" },
+    { id = "RUSTSEC-2024-0370", reason = "proc-macro-error arrives transitively; no maintained successor in the tree" },
+    { id = "RUSTSEC-2026-0370", reason = "zvariant 5 arrives through the zbus 5 that egui's accessibility bridge uses" },
+    { id = "RUSTSEC-2026-0371", reason = "zbus_names 4 arrives through the zbus 5 that egui's accessibility bridge uses" },
+    { id = "RUSTSEC-2026-0372", reason = "zvariant_derive 5 arrives through the zbus 5 that egui's accessibility bridge uses" },
+]
 
 [licenses]
-default = "deny"
 allow = [
     "MIT",
     "Apache-2.0",
@@ -28,10 +57,27 @@ allow = [
     "Unlicense",
     "BSL-1.0",
     "OFL-1.1",
+    # The Ubuntu Font Licence 1.0: egui's default fonts ship the Ubuntu family
+    # under it (epaint_default_fonts declares MIT OR Apache-2.0 AND OFL-1.1 AND
+    # Ubuntu-font-1.0). It is a permissive font licence in the OFL mould.
+    "Ubuntu-font-1.0",
+    # The IJG (Independent JPEG Group) licence: jpeg-encoder, the JPEG side of
+    # the image path, declares (MIT OR Apache-2.0) AND IJG.
+    "IJG",
+    # MIT-Modern-Variant: the harfbuzz git checkout's subset-sys crate declares
+    # MIT AND MIT-Modern-Variant, which is the Expat licence with the variant's
+    # wording.
+    "MIT-Modern-Variant",
+    # CDLA-Permissive-2.0: the Community Data Licence Agreement, permissive,
+    # which webpki-roots and webpki-root-certs use for Mozilla's root bundle.
+    "CDLA-Permissive-2.0",
 ]
-copyleft = "deny"
-unlicensed = "deny"
 confidence-threshold = 0.8
+# A license the tree uses that is not listed here is an error. A license listed
+# here that nothing uses is not reported: the list is the policy, written to
+# cover the fonts, the image codecs and the tools that come and go, and a stale
+# entry is cheaper to notice than a job that warns about it every run.
+unused-allowed-license = "allow"
 
 [bans]
 multiple-versions = "warn"
@@ -40,4 +86,15 @@ highlight = "all"
 [sources]
 unknown-registry = "deny"
 unknown-git = "warn"
-allow-git = []
+# The workspace depends on six forks under one organisation — the craft-libs
+# workspace, its AI integrations, and the egui, winit, harfbuzz and winprint
+# forks that carry patches this tree needs. Naming them keeps `unknown-git`
+# meaningful: a seventh source, wherever it comes from, is still reported.
+allow-git = [
+    "https://github.com/storytold/craft-libs",
+    "https://github.com/storytold/craft-ai-integrations",
+    "https://github.com/storytold/egui",
+    "https://github.com/storytold/winit",
+    "https://github.com/storytold/harfbuzz",
+    "https://github.com/storytold/winprint.rs",
+]

@@ -188,15 +188,20 @@ jobs:
         run: cargo test --locked -p wordcraft-ui-egui --lib -- --exact i18n::audit::untranslated_interface_text --nocapture
 
   # Supply-chain audit: advisories in the locked dependency tree (the workspace
-   # carries git-fork patches, so this is not theoretical). This job is a
-   # non-Windows *tooling* leg only — it builds and ships nothing. It is
-   # non-blocking until the current advisory backlog is triaged; its findings
-   # stay visible on every run. Flip `continue-on-error` off to make it a gate.
+  # carries git-fork patches, so this is not theoretical). This job is a
+  # non-Windows *tooling* leg only — it builds and ships nothing.
+  #
+  # It is a gate: a vulnerability, a new unmaintained advisory, a licence outside
+  # deny.toml's policy or an unknown registry fails it. The tree's own
+  # unmaintained advisories are listed in deny.toml with the reason each is still
+  # here, so what fails the job is a *new* one. Its findings are published as
+  # annotations (tools/ci/deny-annotations.py) because the raw log sits behind
+  # blob storage, which an API client, an agent or a reviewer holding the wrong
+  # link may not be able to read.
   audit:
     name: Audit (advisories)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    continue-on-error: true
     permissions:
       contents: read
     steps:
@@ -213,10 +218,45 @@ jobs:
           toolchain: 1.95.0
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
+      # Both tools exit non-zero with their findings on stdout, and the step's raw log
+      # sits behind blob storage — unreadable to an API client, an agent, or a reviewer
+      # holding the wrong link. On failure each step republishes the lines that name the
+      # finding as annotations (the one channel the check-run API returns), and still
+      # fails. Same treatment as `tools/ci/test-group.sh` and the fmt step.
       - name: Audit the locked tree
-        run: cargo audit
+        shell: bash
+        run: |
+          # GitHub runs bash with `-e`, so a failing tool would end the step before it
+          # could say why. Both steps turn it off and decide their own exit status.
+          set +e
+          set -o pipefail
+          export NO_COLOR=1
+          cargo audit 2>&1 | tee audit.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # The tool colours its report, and a workflow command only counts at the start
+            # of a line — so the escapes go before the grep, or nothing is published.
+            sed -e 's/\x1b\[[0-9;]*m//g' audit.log | grep -E '^(error|warning|ID|Crate|Version|Title|URL)' | head -40 |
+              while IFS= read -r line; do printf '::error::%s\n' "$line"; done
+          fi
+          exit "$status"
       - name: Install cargo-deny
         run: cargo install cargo-deny --locked
       - name: Check licenses, bans and sources (cargo-deny)
-        run: cargo deny check
+        shell: bash
+        run: |
+          set +e
+          set -o pipefail
+          export NO_COLOR=1
+          cargo deny check 2>&1 | tee deny.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # A finding is a block of lines: the error line, then the lock file
+            # position and the crate it is about. Publishing the error line alone
+            # names a rule without naming the crate, so each finding goes out as
+            # one annotation with its following lines attached (`%0A` is a line
+            # break in a workflow command).
+            python3 tools/ci/deny-annotations.py deny.log || true
+          fi
+          exit "$status"
 
