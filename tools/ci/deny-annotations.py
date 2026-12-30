@@ -18,6 +18,11 @@ cargo-deny colours its report even with NO_COLOR set, and a workflow command is
 only honoured at the start of a clean line, so the escape sequences are stripped
 before anything is matched.
 
+The tree has many duplicate crates (the `multiple-versions` policy is a warning,
+not a gate), and a hundred duplicate warnings would crowd the two real errors out
+of the annotation budget. So duplicates are collapsed into one warning that
+names them, errors come first, and the remaining warnings follow.
+
 Usage: tools/ci/deny-annotations.py <log path>
 """
 
@@ -31,15 +36,17 @@ import sys
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 # How many lines after an `error[...]`/`warning[...]` line belong to its block.
 CONTEXT_LINES = 6
-# GitHub caps a job's annotations; the first findings are the ones worth reading.
-MAX_FINDINGS = 40
+# GitHub caps a job's annotations; the findings that change the verdict come first.
+MAX_ERRORS = 30
+MAX_WARNINGS = 5
 # And caps a single annotation's text.
 MAX_TEXT = 60_000
+DUPLICATE = re.compile(r"^warning\[duplicate\]: found \d+ duplicate entries for crate '([^']+)'")
 
 
-def publish(lines: list[str]) -> None:
+def publish(lines: list[str], level: str = "error") -> None:
     text = "%0A".join(line.replace("%", "%25") for line in lines if line.strip())
-    print("::error::" + text[:MAX_TEXT])
+    print(f"::{level}::" + text[:MAX_TEXT])
 
 
 def main(argv: list[str]) -> int:
@@ -47,14 +54,30 @@ def main(argv: list[str]) -> int:
     raw = path.read_text(encoding="utf-8", errors="replace")
     lines = [ANSI.sub("", line).rstrip() for line in raw.splitlines()]
 
-    blocks: list[list[str]] = []
+    errors: list[list[str]] = []
+    warnings: list[list[str]] = []
+    duplicates: list[str] = []
     for index, line in enumerate(lines):
         if re.match(r"^(error|warning)\[", line):
             block = [line]
             block.extend(x for x in lines[index + 1 : index + 1 + CONTEXT_LINES] if x.strip())
-            blocks.append(block)
+            if duplicate := DUPLICATE.match(line):
+                duplicates.append(duplicate.group(1))
+            else:
+                (errors if line.startswith("error[") else warnings).append(block)
 
-    if not blocks:
+    for block in errors[:MAX_ERRORS]:
+        publish(block)
+    if duplicates:
+        publish(
+            [f"warning[duplicate]: {len(duplicates)} crates resolve to two versions in the lock "
+             + "(multiple-versions = \"warn\", not a gate): " + ", ".join(sorted(duplicates))],
+            level="warning",
+        )
+    for block in warnings[:MAX_WARNINGS]:
+        publish(block, level="warning")
+
+    if not (errors or warnings or duplicates):
         # No `error[code]` at all means the tool died before reporting: a missing
         # advisory database, a network failure, a config error. Say what it said,
         # a few lines per annotation so the message is readable.
@@ -64,10 +87,6 @@ def main(argv: list[str]) -> int:
             return 0
         for start in range(0, min(len(body), 40), 5):
             publish(body[start : start + 5])
-        return 0
-
-    for block in blocks[:MAX_FINDINGS]:
-        publish(block)
     return 0
 
 

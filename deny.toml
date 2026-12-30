@@ -61,12 +61,20 @@ allow = [
     # under it (epaint_default_fonts declares MIT OR Apache-2.0 AND OFL-1.1 AND
     # Ubuntu-font-1.0). It is a permissive font licence in the OFL mould.
     "Ubuntu-font-1.0",
+    # The IJG (Independent JPEG Group) licence: jpeg-encoder, the JPEG side of
+    # the image path, declares (MIT OR Apache-2.0) AND IJG.
+    "IJG",
+    # MIT-Modern-Variant: the harfbuzz git checkout's subset-sys crate declares
+    # MIT AND MIT-Modern-Variant, which is the Expat licence with the variant's
+    # wording.
+    "MIT-Modern-Variant",
 ]
 confidence-threshold = 0.8
-# The allow list is the policy, so a license listed here that the tree does not
-# use is a warning (it means the list has gone stale), and one it uses that is
-# not listed is an error.
-unused-allowed-license = "warn"
+# A license the tree uses that is not listed here is an error. A license listed
+# here that nothing uses is not reported: the list is the policy, written to
+# cover the fonts, the image codecs and the tools that come and go, and a stale
+# entry is cheaper to notice than a job that warns about it every run.
+unused-allowed-license = "allow"
 
 [bans]
 multiple-versions = "warn"
