@@ -1,0 +1,72 @@
+name: probe (temporary)
+
+on:
+  push:
+    branches: [arena/e3ccd2a8-matn-v3]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: The budget note
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked -p wordcraft-validate --lib budget_tests::coderabbit_oversized_part_decompression_charges_total_budget -- --nocapture --test-threads=1 > t.log 2>&1
+          echo "test exit: $?"
+          python3 - <<'PY' || true
+          import re, sys
+          sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+          ansi = re.compile(r"\x1b\[[0-9;]*m")
+          try:
+              lines = [ansi.sub("", l).rstrip() for l in open("t.log", encoding="utf-8", errors="replace")]
+          except FileNotFoundError:
+              lines = []
+          for i, l in enumerate(lines):
+              if "panicked at" in l:
+                  print("::error::" + " ".join(x.strip() for x in lines[i:i+6]).replace("%", "%25")[:6000])
+              elif re.match(r"^error(\[|:)", l):
+                  print("::error::" + " | ".join(x.strip() for x in lines[i:i+4]).replace("%", "%25")[:4000])
+          body = [l for l in lines if l.strip()]
+          for start in range(max(0, len(body) - 10), len(body), 5):
+              print("::error::TAIL " + " | ".join(x.replace("%", "%25")[:1500] for x in body[start:start+5]))
+          PY
+          exit 0
+  ui:
+    name: The Apply button
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Test
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked -p wordcraft-ui-egui --lib options::tests::folder_settings_have_apply_and_clear -- --nocapture --test-threads=1 > t.log 2>&1
+          echo "test exit: $?"
+          python3 - <<'PY' || true
+          import re, sys
+          sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+          ansi = re.compile(r"\x1b\[[0-9;]*m")
+          try:
+              lines = [ansi.sub("", l).rstrip() for l in open("t.log", encoding="utf-8", errors="replace")]
+          except FileNotFoundError:
+              lines = []
+          for i, l in enumerate(lines):
+              if "panicked at" in l:
+                  print("::error::" + " ".join(x.strip() for x in lines[i:i+6]).replace("%", "%25")[:6000])
+              elif re.match(r"^error(\[|:)", l):
+                  print("::error::" + " | ".join(x.strip() for x in lines[i:i+4]).replace("%", "%25")[:4000])
+          body = [l for l in lines if l.strip()]
+          for start in range(max(0, len(body) - 10), len(body), 5):
+              print("::error::TAIL " + " | ".join(x.replace("%", "%25")[:1500] for x in body[start:start+5]))
+          PY
+          exit 0
