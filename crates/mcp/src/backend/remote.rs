@@ -329,13 +329,37 @@ mod tests {
     }
 
     /// Writes a token file as the app does: readable by its owner alone (the control-key reader refuses
-    /// a file that group or others can read).
+    /// a file that group or others can read, and on Windows it reads the access list, not a mode).
     fn write_token_file(path: &std::path::Path, contents: impl AsRef<[u8]>) {
-        std::fs::write(path, contents).unwrap();
-        #[cfg(unix)]
+        let contents = contents.as_ref();
+        // A file written into the temp folder inherits that folder's access list, which reaches
+        // beyond its owner (the Administrators group on a runner), and the reader refuses it: create
+        // it the way the app does, owned by its user with SYSTEM alone beside it. That goes through a
+        // tool the app ends after ten seconds on a busy runner (#8556), so an attempt that times out
+        // is made again, and publishing it refuses a file that already exists.
+        #[cfg(windows)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            let create = || {
+                let _ = std::fs::remove_file(path);
+                craft::platform::owner_only::create_private_file_for_current_user(path, contents)
+            };
+            let mut result = create();
+            for _ in 0..2 {
+                if !result.as_ref().err().is_some_and(|e| e.kind() == std::io::ErrorKind::TimedOut) {
+                    break;
+                }
+                result = create();
+            }
+            result.unwrap();
+        }
+        #[cfg(not(windows))]
+        {
+            std::fs::write(path, contents).unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
         }
     }
 

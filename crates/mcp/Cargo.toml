@@ -22,5 +22,5 @@ log = { workspace = true }
 wordcraft-control-key = { workspace = true }
 # The control channel's client, and agents in the open window (`live`): the shared live client,
 # the agent folders and the app's saved agent settings, read as its settings store reads them.
-craft = { workspace = true, features = ["automation", "automation-agents", "control", "settings"] }
+craft = { workspace = true, features = ["automation", "automation-agents", "control", "platform", "settings"] }
 serde = { workspace = true }
