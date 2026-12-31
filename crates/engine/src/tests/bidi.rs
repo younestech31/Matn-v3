@@ -535,10 +535,18 @@ fn an_arrow_with_nowhere_to_go_leaves_the_caret_in_mixed_text() {
 /// The same with the text on the page after, where a hidden deletion comes first.
 #[test]
 fn an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page() {
-    let mut s = session(&["مرحبا"; 26].join("\n"), true);
-    run(&mut s, "caret.set", json!({"pos": Pos::body(25, 0)}));
+    // The table goes into the last paragraph page 1 holds, so it begins the page
+    // after whatever the runner's font metrics are. The count used to be 26,
+    // tuned to one machine's fallback font for Arabic: on CI's, page 1 held a
+    // line more or less, the table started on page 1 instead of page 2, and the
+    // assertions below measured the wrong thing. Four hundred paragraphs are
+    // more than any page holds, so the scan always finds the boundary.
+    let mut s = session(&["مرحبا"; 400].join("\n"), true);
+    let page = |s: &mut Session, pos: Pos| s.layout().caret(&pos).map(|c| c.page);
+    let last = (0..400_u32).take_while(|para| page(&mut s, Pos::body(*para as usize, 0)) == Some(0)).last().unwrap_or(0);
+    run(&mut s, "caret.set", json!({"pos": Pos::body(last as usize, 0)}));
     run(&mut s, "insert.table", json!({"rows": 1, "cols": 3}));
-    let at = |col: u32, para: u32, off: usize| Pos { story: StoryRef::Body, path: Path(vec![25, 0, col, para]), off };
+    let at = |col: u32, para: u32, off: usize| Pos { story: StoryRef::Body, path: Path(vec![last, 0, col, para]), off };
     // The lines on both sides are too high for what is left of the first page.
     for col in [0, 2] {
         run(&mut s, "caret.set", json!({"pos": at(col, 0, 0)}));
@@ -557,9 +565,13 @@ fn an_arrow_skips_a_hidden_paragraph_in_a_cell_that_starts_on_the_next_page() {
         run(&mut s, "text.delete", json!({}));
     }
     run(&mut s, "review.markup", json!({"value": "noMarkup"}));
-    let page = |s: &mut Session, pos: Pos| s.layout().caret(&pos).map(|c| c.page);
     for (key, off, to) in [("caret.right", 4, at(0, 1, 0)), ("caret.left", 0, at(2, 1, 1))] {
-        assert_eq!((page(&mut s, at(1, 0, 0)), page(&mut s, to.clone())), (Some(1), Some(2)), "the text beside begins a page later");
+        // Relative, not absolute: where the row starts depends on the runner's
+        // font metrics (the case above measures that), but the line beside it
+        // starts on the page *after* the text's, because a 300pt line cannot fit
+        // in what the row's first page has left.
+        let (text, target) = (page(&mut s, at(1, 0, 0)), page(&mut s, to.clone()));
+        assert_eq!(target, text.map(|p| p + 1), "the text beside begins a page later: {text:?} {target:?}");
         run(&mut s, "caret.set", json!({"pos": at(1, 0, off)}));
         run(&mut s, key, json!({}));
         assert_eq!(s.sel.focus, to, "{key}: the first line that is shown, at the facing edge");
