@@ -23,7 +23,10 @@ fn h6_p12_decoder_matches_zip_file_name() {
         let bytes = build(std::slice::from_ref(&record));
         let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
         let file = archive.by_index(0).unwrap();
-        assert_eq!(decode_zip_name(&record.name, record.flags & 0x800 != 0, &record.extra).unwrap(), file.name());
+        // zip 9 decodes an entry's name from its bytes and can refuse it, so the
+        // oracle has to unwrap that answer: the records below are ones it reads.
+        let zip_name = file.name().expect("zip reads the record's name");
+        assert_eq!(decode_zip_name(&record.name, record.flags & 0x800 != 0, &record.extra).unwrap(), zip_name.as_ref());
     }
     assert_eq!(name_crc32(b"123456789"), 0xcbf43926);
 }

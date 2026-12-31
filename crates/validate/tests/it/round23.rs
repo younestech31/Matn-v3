@@ -343,7 +343,11 @@ fn retry_case(far: bool, reverse: bool, duplicate: bool) {
     assert_eq!(a.central_directory_start(), u64::from(start));
     assert_eq!(a.offset(), 0);
     assert_eq!(a.len(), 5);
-    assert_eq!(a.file_names().collect::<std::collections::HashSet<_>>(), recs.iter().map(|r| std::str::from_utf8(&r.name).unwrap()).collect());
+    // zip 9 hands back a decode per entry, not a `&str`, and its error is neither
+    // `Eq` nor `Hash`: take the names the reader accepts as owned strings.
+    let read: std::collections::HashSet<String> = a.file_names().map(|n| n.expect("entry name decodes").into_owned()).collect();
+    let written: std::collections::HashSet<String> = recs.iter().map(|r| std::str::from_utf8(&r.name).unwrap().to_string()).collect();
+    assert_eq!(read, written);
     println!("reader start={start}, len=5, embedded={embedded}, tail_from={tail_lo}");
     let r = run(&format!("retry far={far} reverse={reverse} duplicate={duplicate}"), &z);
     disputed("retry", &r).unwrap();
@@ -627,7 +631,7 @@ fn stored_nested_zip64_embedded_final_entry_passes() {
         let mut a = zip::ZipArchive::new(Cursor::new(z_rel.as_slice())).unwrap();
         assert_eq!(a.len(), 6);
         assert_eq!(a.offset(), 0);
-        a.by_name("word/embeddings/pkg.bin").unwrap().data_start() as usize
+        a.by_name("word/embeddings/pkg.bin").unwrap().data_start().expect("data start") as usize
     };
     assert_clean(&run("stored nested zip64 (inner-relative locator)", &z_rel));
 
@@ -877,7 +881,7 @@ fn reader_tolerated_extra_io_remains_accepted() {
             let mut a = zip::ZipArchive::new(Cursor::new(z.as_slice())).unwrap();
             let f = a.by_name("word/footnotes.xml").unwrap();
             let record = f.central_header_start() as usize;
-            (record, record + 46 + f.name().len())
+            (record, record + 46 + f.name().expect("entry name decodes").len())
         };
         let mut extra = Vec::new();
         le16(&mut extra, tag);
@@ -916,7 +920,7 @@ fn unicode_path_case_collision_fires_from_decoded_names() {
             let f = a.by_name(raw_name).unwrap();
             let record = f.central_header_start() as usize;
             let old_extra_len = u16::from_le_bytes(z[record + 30..record + 32].try_into().unwrap());
-            (record, record + 46 + f.name().len(), old_extra_len)
+            (record, record + 46 + f.name().expect("entry name decodes").len(), old_extra_len)
         };
         let mut payload = Vec::new();
         payload.push(1);

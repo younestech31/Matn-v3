@@ -1119,7 +1119,8 @@ fn rewrite_zip_member(archive_bytes: &[u8], target_name: &str, mut transform: im
     let mut replaced = false;
     for i in 0..reader.len() {
         let mut file = reader.by_index(i).expect("zip entry");
-        let name = file.name().to_string();
+        // zip 9's `name()` is a decode of the entry's own bytes, not a `&str`.
+        let name = file.name().expect("entry name decodes").to_string();
         let mut buf = Vec::new();
         file.read_to_end(&mut buf).expect("read entry");
         if name == target_name {
@@ -1402,7 +1403,8 @@ fn rewrite_zip_and_add_members(
     let mut replaced = false;
     for i in 0..reader.len() {
         let mut file = reader.by_index(i).expect("zip entry");
-        let name = file.name().to_string();
+        // zip 9's `name()` is a decode of the entry's own bytes, not a `&str`.
+        let name = file.name().expect("entry name decodes").to_string();
         let mut buf = Vec::new();
         file.read_to_end(&mut buf).expect("read entry");
         if name == target_name {

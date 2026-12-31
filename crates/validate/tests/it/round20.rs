@@ -13,9 +13,13 @@ fn zipit(records: &[Record]) -> Vec<u8> {
     for (index, r) in records.iter().enumerate() {
         let placeholder = format!("{index:0width$}", width = r.name.len());
         assert_eq!(placeholder.len(), r.name.len());
-        let mut opts = zip::write::FileOptions::<zip::write::ExtendedFileOptions>::default().compression_method(zip::CompressionMethod::Deflated);
+        // zip 9 split the options type: `SimpleFileOptions` carries no extra
+        // fields, and the extended form is `FullFileOptions` (the old
+        // `FileOptions<ExtendedFileOptions>`). `add_extra_field` is its name now;
+        // `add_extra_data` is deprecated.
+        let mut opts = zip::write::FullFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         if !r.extra.is_empty() {
-            opts.add_extra_data(0xcafe, vec![0; r.extra.len() - 4].into_boxed_slice(), false).unwrap();
+            opts.add_extra_field(0xcafe, vec![0; r.extra.len() - 4].into_boxed_slice(), false).unwrap();
         }
         writer.start_file(placeholder, opts).unwrap();
         writer.write_all(&r.body).unwrap();

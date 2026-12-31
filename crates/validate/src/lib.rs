@@ -12933,8 +12933,11 @@ mod round5_completeness_tests {
             let mut entry = input.by_index(i).unwrap();
             let mut data = Vec::new();
             entry.read_to_end(&mut data).unwrap();
-            output.start_file(entry.name(), zip::write::SimpleFileOptions::default()).unwrap();
-            output.write_all(if entry.name() == target { text.as_bytes() } else { &data }).unwrap();
+            // zip 9 decodes the name and can refuse it; this repack only carries
+            // entries it just read, so unwrap the decode once and reuse it.
+            let name = entry.name().expect("entry name decodes").into_owned();
+            output.start_file(&name, zip::write::SimpleFileOptions::default()).unwrap();
+            output.write_all(if name == target { text.as_bytes() } else { &data }).unwrap();
         }
         output.finish().unwrap().into_inner()
     }
